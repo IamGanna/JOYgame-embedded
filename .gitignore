@@ -7,3 +7,6 @@ hardware/Project/Release/
 
 # Secret keys (copy web/.env.example to web/.env)
 web/.env
+
+# Wi-Fi password (copy esp32/bridge/secrets.example.h to secrets.h)
+esp32/bridge/secrets.h
