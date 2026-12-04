@@ -2,7 +2,7 @@
 
 This test checks that each module works and is wired correctly, before we write the real program.
 
-The code is in `hardware/Project/Core/Src/hw_test.c`. `main.c` calls it with one line: `hw_test_run();`.
+The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `esp_test_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the link test below.
 
 ## What is tested
 
@@ -51,3 +51,62 @@ Write "pass" or "fail" in the Result column.
 | `HB` changes very little | Normal at 3.3V. Block room light with your hand and try again |
 | No text in the serial monitor | Wrong COM port or wrong baud rate |
 
+# Link Test: STM32 to ESP32 to Server
+
+This test checks that the STM32 can send a message to the server on your PC through the ESP32, and get a reply. The heart rate is fake and counts up from 60 to 99, so the sensors are not needed.
+
+| Part | Code |
+|------|------|
+| STM32 | `hardware/Project/Core/Src/esp_test.c` |
+| ESP32 | `esp32/bridge/` |
+| Server | `web/server.js` |
+
+## What you need
+
+- Both boards, each with its own USB cable. The cables must be able to carry data.
+- 3 jumper wires. See "Board to website link" in [wire.md](wire.md).
+- STM32CubeIDE.
+- Arduino IDE with the "esp32 by Espressif Systems" board package.
+- Node.js (runs the server).
+- A 2.4 GHz Wi-Fi network, for example a phone hotspot. The PC and the ESP32 must both be able to reach each other on it.
+
+## Steps
+
+1. Unplug both boards. Connect the 3 wires, then plug both boards in.
+2. Connect the PC to the Wi-Fi network.
+3. In a terminal, run `ipconfig`. Find "IPv4 Address" under the Wi-Fi adapter. This is your PC's address on the network. It can change when you reconnect.
+4. In `esp32/bridge/`, copy `secrets.example.h` to `secrets.h`. Put in the Wi-Fi name, the password and your PC's address.
+5. In the `web/` folder, run `node server.js`. If Windows asks about the firewall, allow both private and public networks.
+6. Open `esp32/bridge/bridge.ino` in Arduino IDE. In Tools > Board, choose "ESP32S3 Dev Module". In Tools > Port, choose the ESP32's COM port. If the cable is in the ESP32-S3's own USB port (not one labelled UART or COM), set Tools > USB CDC On Boot to "Enabled".
+7. Click Upload.
+8. In STM32CubeIDE, click Run to upload the STM32 code.
+9. Open a serial monitor on the STM32's COM port at 115200 baud.
+
+To check the server without any board, run `node --test` in the `web/` folder.
+
+## What to check
+
+| Where | Pass if | Result |
+|-------|---------|--------|
+| Server terminal | `HR:60`, `HR:61`, ... about once a second | |
+| STM32 serial monitor | `HR:60 -> OK`, `HR:61 -> OK`, ... | |
+
+## If something fails
+
+The STM32 serial monitor shows what went wrong:
+
+| Message | Likely cause |
+|---------|--------------|
+| `no reply from ESP32` | TX and RX are swapped, a wire is loose, GND is not connected, or the ESP32 has no power |
+| `NO WIFI` | Wrong name or password, or the Wi-Fi is 5 GHz |
+| `NO SERVER` | The server is not running, the PC's address is wrong, or the firewall blocks Node.js |
+| `ERROR` | The server got a message it does not know. A loose wire can damage the message |
+| `NOT FOUND` | `SERVER_URL` does not end with `/data` |
+
+Other problems:
+
+| Problem | Likely cause |
+|---------|--------------|
+| No COM port | The cable only charges, or you need the board's other USB port |
+| ESP32 upload fails | Hold the BOOT button, press and release RESET, let go of BOOT, then upload again. Press RESET once after the upload |
+| ESP32 serial monitor is empty | It only prints when the STM32 sends something. Also check "USB CDC On Boot" |
