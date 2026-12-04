@@ -31,10 +31,14 @@ Power the joystick from 3.3V, even though its pin is labelled +5V. The STM32 ana
 
 | Module | Module pin | Board pin (header label) |
 |--------|------------|--------------------------|
-| KY-023 | VRx        | PA0 (A0)                 |
-| KY-023 | VRy        | PA1 (A1)                 |
-| KY-023 | SW         | PB5 (D4)                 |
-| KY-023 | +5V        | 3.3V                     |
+| KY-023, joystick 1 | VRx | PA0 (A0)            |
+| KY-023, joystick 1 | VRy | PA1 (A1)            |
+| KY-023, joystick 1 | SW  | PB5 (D4)            |
+| KY-023, joystick 1 | +5V | 3.3V                |
+| KY-023, joystick 2 | VRx | PA4 (A2)            |
+| KY-023, joystick 2 | VRy | PB0 (A3)            |
+| KY-023, joystick 2 | SW  | PC7 (D9)            |
+| KY-023, joystick 2 | +5V | IOREF (3.3V)        |
 | KY-006 | S          | PB4 (D5)                 |
 | KY-016 | R / G / B  | PA8 (D7) / PB10 (D6) / PA6 (D12) |
 | All    | GND or -   | GND                      |
