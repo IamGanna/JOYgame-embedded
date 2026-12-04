@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lie Detector</title>
+</head>
+<body>
+  <h1>Lie Detector</h1>
+
+  <p>Board: <span id="board" role="status">waiting</span></p>
+  <p>Touch: <span id="touch">-</span></p>
+  <p>Heart rate (fake): <span id="hr">-</span></p>
+  <p>Sent to board: <span id="command">-</span></p>
+
+  <button data-command="ASK">Ask</button>
+  <button data-command="RESULT:TRUTH">Truth</button>
+  <button data-command="RESULT:LIE">Lie</button>
+
+  <script>
+    const show = (id, text) => { document.getElementById(id).textContent = text; };
+
+    async function update() {
+      try {
+        const state = await (await fetch('/state')).json();
+        show('board', state.connected ? 'connected' : 'not connected');
+        show('touch', state.TOUCH === undefined ? '-' : state.TOUCH ? 'finger on' : 'finger off');
+        show('hr', state.HR ?? '-');
+        show('command', state.command);
+      } catch {
+        show('board', 'server is not running');
+      }
+    }
+
+    for (const button of document.querySelectorAll('button')) {
+      button.onclick = async () => {
+        // If this fails, update() shows that the server is not running.
+        await fetch('/command', { method: 'POST', body: button.dataset.command }).catch(() => {});
+        update();
+      };
+    }
+
+    update();
+    setInterval(update, 1000);
+  </script>
+</body>
+</html>

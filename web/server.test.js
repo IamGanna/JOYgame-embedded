@@ -39,3 +39,43 @@ test('answers 404 on any other address', async () => {
   const res = await fetch(`${baseUrl}/other`);
   assert.strictEqual(res.status, 404);
 });
+
+async function getState() {
+  return (await fetch(`${baseUrl}/state`)).json();
+}
+
+async function sendCommand(body) {
+  return (await fetch(`${baseUrl}/command`, { method: 'POST', body })).status;
+}
+
+test('serves the web page', async () => {
+  const res = await fetch(baseUrl);
+  assert.strictEqual(res.status, 200);
+  assert.ok(res.headers.get('content-type').startsWith('text/html'));
+  assert.ok((await res.text()).includes('<title>Lie Detector</title>'));
+});
+
+test('state shows the latest readings', async () => {
+  await send('HR:92\n');
+  await send('TOUCH:1\n');
+  await send('TOUCH:0\n');
+  const state = await getState();
+  assert.strictEqual(state.HR, 92);
+  assert.strictEqual(state.TOUCH, 0);
+  assert.strictEqual(state.connected, true);
+});
+
+for (const command of ['ASK', 'RESULT:TRUTH', 'RESULT:LIE']) {
+  test(`passes ${command} to the board until it changes`, async () => {
+    assert.strictEqual(await sendCommand(command), 200);
+    assert.deepStrictEqual(await send('HR:80\n'), { status: 200, text: `${command}\n` });
+    assert.deepStrictEqual(await send('HR:81\n'), { status: 200, text: `${command}\n` });
+    assert.strictEqual((await getState()).command, command);
+  });
+}
+
+test('rejects an unknown command and keeps the old one', async () => {
+  await sendCommand('ASK');
+  assert.strictEqual(await sendCommand('EXPLODE'), 400);
+  assert.strictEqual((await getState()).command, 'ASK');
+});

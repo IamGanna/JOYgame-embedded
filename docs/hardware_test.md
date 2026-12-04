@@ -2,7 +2,7 @@
 
 This test checks that each module works and is wired correctly, before we write the real program.
 
-The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `esp_test_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the link test below.
+The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `lie_detector_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the lie detector program, which the full test below checks.
 
 ## What is tested
 
@@ -51,20 +51,22 @@ Write "pass" or "fail" in the Result column.
 | `HB` changes very little | Normal at 3.3V. Block room light with your hand and try again |
 | No text in the serial monitor | Wrong COM port or wrong baud rate |
 
-# Link Test: STM32 to ESP32 to Server
+# Full Test: Boards and Web Page
 
-This test checks that the STM32 can send a message to the server on your PC through the ESP32, and get a reply. The heart rate is fake and counts up from 60 to 99, so the sensors are not needed.
+This test checks that the STM32 can send readings to the web page through the ESP32, and that the buttons on the page control the LED and the buzzer. Touch is real. The heart rate is fake and counts up from 60 to 99, so the KY-039 is not needed.
 
 | Part | Code |
 |------|------|
-| STM32 | `hardware/Project/Core/Src/esp_test.c` |
+| STM32 | `hardware/Project/Core/Src/lie_detector.c` |
 | ESP32 | `esp32/bridge/` |
 | Server | `web/server.js` |
+| Web page | `web/index.html` |
 
 ## What you need
 
 - Both boards, each with its own USB cable. The cables must be able to carry data.
-- 3 jumper wires. See "Board to website link" in [wire.md](wire.md).
+- The KY-036, KY-006 and KY-016 modules, wired as in [wire.md](wire.md).
+- 3 jumper wires between the boards. See "Board to website link" in [wire.md](wire.md).
 - STM32CubeIDE.
 - Arduino IDE with the "esp32 by Espressif Systems" board package.
 - Node.js (runs the server).
@@ -80,7 +82,8 @@ This test checks that the STM32 can send a message to the server on your PC thro
 6. Open `esp32/bridge/bridge.ino` in Arduino IDE. In Tools > Board, choose "ESP32S3 Dev Module". In Tools > Port, choose the ESP32's COM port. If the cable is in the ESP32-S3's own USB port (not one labelled UART or COM), set Tools > USB CDC On Boot to "Enabled".
 7. Click Upload.
 8. In STM32CubeIDE, click Run to upload the STM32 code.
-9. Open a serial monitor on the STM32's COM port at 115200 baud.
+9. Open http://localhost:3000 in a browser on the PC.
+10. To see the messages, open a serial monitor on the STM32's COM port at 115200 baud.
 
 To check the server without any board, run `node --test` in the `web/` folder.
 
@@ -88,8 +91,13 @@ To check the server without any board, run `node --test` in the `web/` folder.
 
 | Where | Pass if | Result |
 |-------|---------|--------|
-| Server terminal | `HR:60`, `HR:61`, ... about once a second | |
-| STM32 serial monitor | `HR:60 -> OK`, `HR:61 -> OK`, ... | |
+| Web page | "Board" says connected, and the heart rate changes about once a second | |
+| Web page | "Touch" says finger on while you touch the KY-036 | |
+| Click Ask | The LED turns blue | |
+| Click Truth | The LED turns green, with one beep | |
+| Click Lie | The LED turns red, with three beeps | |
+
+The LED reacts in about a second. Clicking the same button twice does nothing the second time.
 
 ## If something fails
 

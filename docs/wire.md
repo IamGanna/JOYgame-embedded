@@ -1,6 +1,6 @@
 # Wiring Plan
 
-> These pins are used by the hardware test (`Core/Src/hw_test.c`). They are not set in `Project.ioc` yet. When you set them there, use the same pins.
+> These pins are used by the hardware test (`Core/Src/hw_test.c`) and the lie detector program (`Core/Src/lie_detector.c`). They are not set in `Project.ioc` yet. When you set them there, use the same pins.
 >
 > Power the sensors from 3.3V, not 5V. The STM32 analog pins can be damaged by 5V.
 
@@ -37,7 +37,7 @@ Pin numbers are from the Arduino-style headers (pink in the image below). For ex
 ![NUCLEO-F411RE pinout](images-14532-17561896997043.png)
 ## Board to website link
 
-The STM32 connects to a NodeMCU ESP32-S3 (a small board with Wi-Fi) by UART (a 2-wire serial connection: TX sends, RX receives). The link test (`Core/Src/esp_test.c`) uses these pins.
+The STM32 connects to a NodeMCU ESP32-S3 (a small board with Wi-Fi) by UART (a 2-wire serial connection: TX sends, RX receives). The program (`Core/Src/lie_detector.c`) uses these pins.
 
 | STM32 pin            | ESP32-S3 pin | Header and pin number on the STM32 board |
 |----------------------|--------------|------------------------------------------|

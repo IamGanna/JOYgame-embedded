@@ -41,7 +41,7 @@ Power all modules from 3.3V, not 5V. The STM32 analog pins can be damaged by 5V.
 | KY-016 | R / G / B  | PA8 (D7) / PB10 (D6) / PA6 (D12) |
 | All    | + / -      | 3.3V / GND               |
 
-The link to the website (NodeMCU ESP32-S3) is not decided yet. See [docs/wire.md](docs/wire.md) for the full wiring plan.
+The STM32 connects to the website through a NodeMCU ESP32-S3. See [docs/wire.md](docs/wire.md) for the full wiring plan.
 
 ## Pipeline
 
@@ -61,7 +61,9 @@ flowchart LR
 3. Analyze: The board sends the data to the website. The LLM compares it to the baseline and decides "truth" or "lie". The website shows the score.
 4. Respond: The website sends the result back. The board shows it with the LED and the buzzer.
 
-How the board connects to the website is not decided yet. One option is a NodeMCU ESP32-S3, a small board with Wi-Fi that can pass data between the STM32 and the website.
+The STM32 has no Wi-Fi. A NodeMCU ESP32-S3, a small board with Wi-Fi, passes the data between the STM32 and the website.
+
+Not done yet: the real heart rate, the baseline and the LLM. For now the heart rate is fake, and you choose truth or lie with buttons on the website.
 
 ## Project Structure
 
@@ -71,6 +73,7 @@ embedded/
 │   ├── hardware_test.md  how to test each module
 │   ├── protocol.md       messages between the board and the website
 │   └── wire.md           wiring plan
+├── esp32/bridge/         ESP32 code: passes data between the STM32 and the website
 ├── hardware/Project/     firmware (the code that runs on the board)
 │   ├── Core/             our code, starting from main.c
 │   ├── Drivers/          ST's library code for the chip (do not edit)
@@ -93,11 +96,13 @@ You need STM32CubeIDE, ST's free tool to write and upload code to STM32 boards.
 
 ### Hardware test
 
-Right now the firmware runs a hardware test. It checks that each module works and is wired correctly. See [docs/hardware_test.md](docs/hardware_test.md) for how to run it and what to check.
+The hardware test checks that each module works and is wired correctly. The full test checks both boards and the website together. See [docs/hardware_test.md](docs/hardware_test.md) for how to run them and what to check.
 
 ### Website
 
 1. Copy `web/.env.example` to `web/.env`.
 2. Put your LLM API key in `web/.env`.
 
-The rest is TBD.
+3. In the `web/` folder, run `node server.js`. Then open http://localhost:3000.
+
+Steps 1 and 2 are not needed yet, because the LLM is not used yet. The ESP32 also needs your Wi-Fi details. See the full test in [docs/hardware_test.md](docs/hardware_test.md).

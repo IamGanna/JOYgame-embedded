@@ -3,6 +3,7 @@
  * 2. Prints sensor readings to the PC serial monitor (115200 baud), 10 times a second.
  */
 #include "main.h"
+#include "hw_test.h"
 #include <stdio.h>
 
 extern UART_HandleTypeDef huart2;
@@ -20,7 +21,7 @@ extern UART_HandleTypeDef huart2;
 #define LED_B_PORT      GPIOA           /* KY-016 B  -> PA6 (D12) */
 #define LED_B_PIN       GPIO_PIN_6
 
-static void pins_init(void)
+void pins_init(void)
 {
   GPIO_InitTypeDef g = {0};
 
@@ -62,16 +63,21 @@ static uint32_t adc_read(uint32_t channel)
   return ADC1->DR;
 }
 
-static void led_show(GPIO_TypeDef *port, uint16_t pin)
+void led_set(int red, int green, int blue)
 {
-  HAL_GPIO_WritePin(port, pin, GPIO_PIN_SET);
-  HAL_Delay(500);
-  HAL_GPIO_WritePin(port, pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_R_PORT, LED_R_PIN, red ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_G_PORT, LED_G_PIN, green ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_B_PORT, LED_B_PIN, blue ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
+int touch_read(void)
+{
+  return HAL_GPIO_ReadPin(TOUCH_DO_PORT, TOUCH_DO_PIN) == GPIO_PIN_SET;
 }
 
 /* Passive buzzer only sounds when the pin switches on and off.
  * Toggling once per 1 ms tick gives a 500 Hz tone. */
-static void buzzer_beep(uint32_t ms)
+void buzzer_beep(uint32_t ms)
 {
   uint32_t start = HAL_GetTick();
   uint32_t last = start;
@@ -94,16 +100,20 @@ void hw_test_run(void)
   pins_init();
   adc_init();
 
-  led_show(LED_R_PORT, LED_R_PIN);
-  led_show(LED_G_PORT, LED_G_PIN);
-  led_show(LED_B_PORT, LED_B_PIN);
+  led_set(1, 0, 0);
+  HAL_Delay(500);
+  led_set(0, 1, 0);
+  HAL_Delay(500);
+  led_set(0, 0, 1);
+  HAL_Delay(500);
+  led_set(0, 0, 0);
   buzzer_beep(500);
 
   while (1)
   {
     int n = snprintf(line, sizeof line, "HB=%lu AO=%lu DO=%d\r\n",
                      adc_read(HB_CHANNEL), adc_read(TOUCH_CHANNEL),
-                     (int)HAL_GPIO_ReadPin(TOUCH_DO_PORT, TOUCH_DO_PIN));
+                     touch_read());
     HAL_UART_Transmit(&huart2, (uint8_t *)line, n, HAL_MAX_DELAY);
     HAL_Delay(100);
   }
