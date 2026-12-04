@@ -1,8 +1,8 @@
 # Wiring Plan
 
-> These pins are used by the hardware test (`Core/Src/hw_test.c`) and the lie detector program (`Core/Src/lie_detector.c`). They are not set in `Project.ioc` yet. When you set them there, use the same pins.
+> These pins are used by the hardware test (`Core/Src/hw_test.c`) and the game (`Core/Src/game.c`). They are not set in `Project.ioc` yet. When you set them there, use the same pins.
 >
-> Power the sensors from 3.3V, not 5V. The STM32 analog pins can be damaged by 5V.
+> Power the joysticks from 3.3V, even though their pin is labelled +5V. The STM32 analog pins can be damaged by 5V.
 
 ## Module wiring
 
@@ -14,13 +14,16 @@
 
 | Module | Module pin       | Pin type needed | Board pin | Header and pin number |
 |--------|------------------|-----------------|-----------|-----------------------|
-| KY-039 | S (signal)       | ADC             | PA0 (A0)  | CN8 pin 1             |
-| KY-039 | +                | Power           | 3.3V      | CN6 pin 4             |
-| KY-039 | -                | Ground          | GND       | CN6 pin 6 or 7        |
-| KY-036 | AO (analog out)  | ADC             | PA1 (A1)  | CN8 pin 2             |
-| KY-036 | DO (digital out) | GPIO in         | PB5 (D4)  | CN9 pin 5             |
-| KY-036 | +                | Power           | 3.3V      | CN6 pin 4             |
-| KY-036 | G                | Ground          | GND       | CN6 pin 6 or 7        |
+| KY-023, player 1 | VRx (left, right) | ADC     | PA0 (A0)  | CN8 pin 1             |
+| KY-023, player 1 | VRy (up, down) | ADC        | PA1 (A1)  | CN8 pin 2             |
+| KY-023, player 1 | SW (press) | GPIO in        | PB5 (D4)  | CN9 pin 5             |
+| KY-023, player 1 | +5V    | Power              | 3.3V      | CN6 pin 4             |
+| KY-023, player 1 | GND    | Ground             | GND       | CN6 pin 6 or 7        |
+| KY-023, player 2 | VRx (left, right) | ADC     | PA4 (A2)  | CN8 pin 3             |
+| KY-023, player 2 | VRy (up, down) | ADC        | PB0 (A3)  | CN8 pin 4             |
+| KY-023, player 2 | SW (press) | GPIO in        | PC7 (D9)  | CN5 pin 2             |
+| KY-023, player 2 | +5V    | Power              | IOREF (3.3V) | CN6 pin 2          |
+| KY-023, player 2 | GND    | Ground             | GND       | CN6 pin 6 or 7, or CN5 pin 7 |
 | KY-006 | S (signal)       | PWM             | PB4 (D5), TIM3_CH1 | CN9 pin 6    |
 | KY-006 | -                | Ground          | GND       | CN6 pin 6 or 7, or CN5 pin 7 |
 | KY-016 | R                | GPIO out        | PA8 (D7)  | CN9 pin 8             |
@@ -30,14 +33,14 @@
 
 The labels in brackets (A0, D4, ...) are printed next to the Arduino-style headers on the board.
 
-Both sensors need 3.3V. Use CN6 pin 4 for one and CN7 pin 16 (also 3.3V) for the other, or share one pin with a breadboard.
+CN6 has only two GND pins. If you need more, use CN5 pin 7 or a breadboard.
 
 Pin numbers are from the Arduino-style headers (pink in the image below). For example, on CN9, pin 1 is D0 and pin 8 is D7.
 
 ![NUCLEO-F411RE pinout](images-14532-17561896997043.png)
 ## Board to website link
 
-The STM32 connects to a NodeMCU ESP32-S3 (a small board with Wi-Fi) by UART (a 2-wire serial connection: TX sends, RX receives). The program (`Core/Src/lie_detector.c`) uses these pins.
+The STM32 connects to a NodeMCU ESP32-S3 (a small board with Wi-Fi) by UART (a 2-wire serial connection: TX sends, RX receives). The game (`Core/Src/game.c`) uses these pins.
 
 | STM32 pin            | ESP32-S3 pin | Header and pin number on the STM32 board |
 |----------------------|--------------|------------------------------------------|

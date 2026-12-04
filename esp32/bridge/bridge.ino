@@ -14,8 +14,13 @@ String sendToServer(const String &message) {
     return "NO WIFI";
   }
 
-  HTTPClient http;
-  http.begin(SERVER_URL);
+  /* static keeps the connection open between messages, which is much faster. */
+  static WiFiClient client;
+  static HTTPClient http;
+  http.begin(client, SERVER_URL);
+  if (client.connected()) {
+    client.setNoDelay(true);  /* send at once, without waiting for the PC to confirm */
+  }
   /* Give up before the STM32 stops waiting (3 seconds). */
   http.setConnectTimeout(1000);
   http.setTimeout(1000);
@@ -33,6 +38,7 @@ void setup() {
   Serial.begin(115200);
   Serial1.begin(115200, SERIAL_8N1, STM32_RX_PIN, STM32_TX_PIN);
   WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
+  WiFi.setSleep(false);  /* sleeping between messages makes the joystick slow */
 }
 
 void loop() {

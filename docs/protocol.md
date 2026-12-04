@@ -6,37 +6,44 @@ This file lists the messages the board and the website send each other. Each mes
 
 ## Board to website
 
-| Message        | Meaning                                   | Example    |
-|----------------|-------------------------------------------|------------|
-| `BASE:<bpm>`   | Baseline heart rate after calibration. Not sent yet. | `BASE:75` |
-| `HR:<bpm>`     | Heart rate, once a second. Fake for now.  | `HR:92`    |
-| `TOUCH:<0/1>`  | Finger off (0) or on (1) the sensor, once a second | `TOUCH:1` |
+The board sends one message again and again. It sends the next one as soon as it gets a reply:
 
-bpm means beats per minute.
+`JOY:<joystick 1>:<joystick 2>`, for example `JOY:LEFT:CENTER`
+
+| Position | Meaning                |
+|----------|------------------------|
+| `UP`, `DOWN`, `LEFT`, `RIGHT` | Pushed that way |
+| `CENTER` | Not pushed             |
+| `PRESS`  | Pressed. Chooses player 1. After the calibration, starts a game |
+
+The website remembers the last direction of each joystick, so a snake keeps going when its joystick returns to the center.
 
 ## Website to board
 
-The website cannot start a message by itself. It answers every message from the board with the current command. It repeats the command until it changes, so a lost reply does no harm.
+The website cannot start a message by itself. It answers every message from the board with the state of the game. It repeats the state until it changes, so a lost reply does no harm.
 
-| Reply           | Meaning                                  | What the board does |
-|-----------------|------------------------------------------|---------------------|
-| `OK`            | Nothing has been asked yet               | LED off             |
-| `ASK`           | A question has started                   | Blue LED            |
-| `RESULT:TRUTH`  | The answer is true                       | Green LED, one beep |
-| `RESULT:LIE`    | The answer is a lie                      | Red LED, three beeps |
-| `ERROR`         | The website does not know the message    | Nothing             |
+| Reply          | Meaning                               | What the board does  |
+|----------------|---------------------------------------|----------------------|
+| `READY`        | No game has been played yet           | LED off              |
+| `PLAY:<score>` | A game is running, or the countdown before it. The score is both players together                     | Blue LED. When the score goes up: green flash, one beep |
+| `OVER:<score>` | Both players are out                      | Red LED, three beeps |
+| `ERROR`        | The website does not know the message | Nothing              |
 
-If the ESP32 cannot reach the website, it answers `NO WIFI` or `NO SERVER` itself. The board then keeps showing the last command.
+If the ESP32 cannot reach the website, it answers `NO WIFI` or `NO SERVER` itself. The board then keeps showing the last state.
 
 ## Example session
 
 ```
-board   -> TOUCH:1
-website -> OK
-board   -> HR:80
-website -> ASK
-board   -> TOUCH:1
-website -> ASK
-board   -> HR:81
-website -> RESULT:LIE
+board   -> JOY:PRESS:CENTER
+website -> READY
+board   -> JOY:CENTER:CENTER
+website -> PLAY:0
+board   -> JOY:UP:LEFT
+website -> PLAY:1
+board   -> JOY:CENTER:CENTER
+website -> OVER:1
 ```
+
+## Web page to server
+
+The page asks for `/state` again and again, with a 20 ms pause, to read the joysticks. The reply has the position, the last direction and the number of presses of each joystick. The first joystick that is pressed after the page opens belongs to player 1. Then the page asks each player to push up, down, left and right, and learns which position each push sends. The page sends `PLAY:<score>` and `OVER:<score>` to `/command`.

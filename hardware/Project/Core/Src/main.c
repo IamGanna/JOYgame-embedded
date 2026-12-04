@@ -51,7 +51,7 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
-void lie_detector_run(void);
+void game_run(void);
 
 /* USER CODE END PFP */
 
@@ -91,7 +91,7 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  lie_detector_run(); /* never returns; call hw_test_run() instead to test the modules */
+  game_run(); /* never returns; call hw_test_run() instead to test the modules */
 
   /* USER CODE END 2 */
 

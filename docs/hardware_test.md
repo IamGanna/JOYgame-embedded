@@ -2,7 +2,7 @@
 
 This test checks that each module works and is wired correctly, before we write the real program.
 
-The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `lie_detector_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the lie detector program, which the full test below checks.
+The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `game_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the game, which the full test below checks.
 
 ## What is tested
 
@@ -10,13 +10,12 @@ The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `lie_det
 |--------|--------------------|
 | KY-016 3-color LED | Lights red, then green, then blue, half a second each |
 | KY-006 passive buzzer | Beeps for half a second after the LED |
-| KY-039 heartbeat sensor | Reads the analog signal (`HB`) 10 times a second |
-| KY-036 touch sensor | Reads the analog signal (`AO`) and the digital signal (`DO`) 10 times a second |
+| Two KY-023 joysticks | Reads left/right (`X`), up/down (`Y`) and the press (`SW`) 10 times a second |
 
 ## What you need
 
 - The NUCLEO-F411RE and its USB cable.
-- The four modules and jumper wires.
+- Two joysticks, the LED, the buzzer and jumper wires.
 - STM32CubeIDE.
 - A serial monitor (a tool that shows the text the board sends). CubeIDE has one built in, or use PuTTY.
 
@@ -25,17 +24,18 @@ The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `lie_det
 The serial monitor shows one line 10 times a second, for example:
 
 ```
-HB=2051 AO=1730 DO=0
+X1=2051 Y1=2030 SW1=0 X2=2023 Y2=2025 SW2=0
 ```
 
-`HB` and `AO` go from 0 (0V) to 4095 (3.3V). `DO` is 0 or 1.
+`X` and `Y` go from 0 (0V) to 4095 (3.3V), and are about 2048 in the center. `SW` is 1 while you press the joystick. The number is the player.
 
 | Module | How to check | Pass if | Result |
 |--------|--------------|---------|--------|
 | KY-016 | Watch the LED after reset | Red, green, blue, in that order | |
 | KY-006 | Listen after the LED | One short low beep (500 Hz) | |
-| KY-039 | Put your finger between the LED and the sensor | `HB` changes, and moves a little with your pulse | |
-| KY-036 | Touch the metal tip | `AO` changes and `DO` flips between 0 and 1 | |
+| KY-023 | Push left, then right | `X` goes near 4095, then near 0 | |
+| KY-023 | Push up, then down | `Y` goes near 0, then near 4095 | |
+| KY-023 | Press the joystick, then do all three checks with the other one | `SW` changes to 1 | |
 
 Write "pass" or "fail" in the Result column.
 
@@ -46,26 +46,26 @@ Write "pass" or "fail" in the Result column.
 | A color is missing | That wire is loose or on the wrong pin |
 | Colors are in the wrong order | R, G and B wires are swapped |
 | No beep | Buzzer S wire is loose or on the wrong pin |
-| A number stays at 0 or 4095 | Signal wire is loose, or + and - are swapped |
-| `DO` never flips | Turn the small screw (potentiometer) on the KY-036 slowly until it does |
-| `HB` changes very little | Normal at 3.3V. Block room light with your hand and try again |
+| `X` or `Y` stays at 0 or 4095 | The GND or 3.3V wire of the joystick is loose |
+| `X` or `Y` moves by itself | The VRx or VRy wire is loose |
 | No text in the serial monitor | Wrong COM port or wrong baud rate |
 
 # Full Test: Boards and Web Page
 
-This test checks that the STM32 can send readings to the web page through the ESP32, and that the buttons on the page control the LED and the buzzer. Touch is real. The heart rate is fake and counts up from 60 to 99, so the KY-039 is not needed.
+This test checks the whole game: each joystick steers its own snake on the web page, and the LED and the buzzer react to the game.
 
 | Part | Code |
 |------|------|
-| STM32 | `hardware/Project/Core/Src/lie_detector.c` |
+| STM32 | `hardware/Project/Core/Src/game.c` |
 | ESP32 | `esp32/bridge/` |
 | Server | `web/server.js` |
 | Web page | `web/index.html` |
+| Rules of the game | `web/snake.js` |
 
 ## What you need
 
 - Both boards, each with its own USB cable. The cables must be able to carry data.
-- The KY-036, KY-006 and KY-016 modules, wired as in [wire.md](wire.md).
+- Two KY-023 modules, and the KY-006 and KY-016 modules, wired as in [wire.md](wire.md).
 - 3 jumper wires between the boards. See "Board to website link" in [wire.md](wire.md).
 - STM32CubeIDE.
 - Arduino IDE with the "esp32 by Espressif Systems" board package.
@@ -85,19 +85,22 @@ This test checks that the STM32 can send readings to the web page through the ES
 9. Open http://localhost:3000 in a browser on the PC.
 10. To see the messages, open a serial monitor on the STM32's COM port at 115200 baud.
 
-To check the server without any board, run `node --test` in the `web/` folder.
+To check the server and the rules without any board, run `node --test` in the `web/` folder. You can also play with the keyboard while the joysticks are not connected: arrow keys for player 1, W, A, S, D for player 2, and Enter to start.
 
 ## What to check
 
 | Where | Pass if | Result |
 |-------|---------|--------|
-| Web page | "Board" says connected, and the heart rate changes about once a second | |
-| Web page | "Touch" says finger on while you touch the KY-036 | |
-| Click Ask | The LED turns blue | |
-| Click Truth | The LED turns green, with one beep | |
-| Click Lie | The LED turns red, with three beeps | |
+| Web page | "Joysticks" says connected | |
+| Press one joystick after the page opens | This joystick is now player 1. The page asks player 1 to push up | |
+| Do each push the page asks for, and let go after each one | After 4 pushes of each player, the page says "Press a joystick to start" | |
+| Press either joystick again | The LED turns blue. The page counts down from 3, then both snakes start | |
+| Push each joystick | Only its own snake turns, in the same direction | |
+| Eat the red food | Green flash and one short beep | |
+| One player hits a wall or themselves | That player is out, and the other keeps playing | |
+| Both players are out | The page shows the winner. The LED turns red, with three beeps | |
 
-The LED reacts in about a second. Clicking the same button twice does nothing the second time.
+If the snake turns the wrong way, refresh the page and do the pushes again. If the page keeps saying "let go of the joystick" while nobody touches it, a wire of that joystick is loose.
 
 ## If something fails
 

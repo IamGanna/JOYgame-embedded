@@ -1,4 +1,4 @@
-// Acts as the ESP32, so the server can be checked without the board.
+// Acts as the ESP32 and the web page, so the server can be checked without the boards.
 // Run: node --test
 const test = require('node:test');
 const assert = require('node:assert');
@@ -14,68 +14,83 @@ test.before(async () => {
 
 test.after(() => server.close());
 
-async function send(body) {
-  const res = await fetch(`${baseUrl}/data`, { method: 'POST', body });
+async function post(path, body) {
+  const res = await fetch(baseUrl + path, { method: 'POST', body });
   return { status: res.status, text: await res.text() };
 }
-
-for (const line of ['HR:80\n', 'BASE:75\n', 'TOUCH:0\n', 'TOUCH:1\n']) {
-  test(`accepts ${JSON.stringify(line)}`, async () => {
-    assert.deepStrictEqual(await send(line), { status: 200, text: 'OK\n' });
-  });
-}
-
-for (const line of ['', 'HR:\n', 'HR:abc\n', 'HR:-5\n', 'TOUCH:2\n', 'HELLO\n', 'HR:80\nHR:81\n']) {
-  test(`rejects ${JSON.stringify(line)}`, async () => {
-    assert.deepStrictEqual(await send(line), { status: 400, text: 'ERROR\n' });
-  });
-}
-
-test('rejects a very long message', async () => {
-  assert.deepStrictEqual(await send('HR:80' + ' '.repeat(1000000)), { status: 400, text: 'ERROR\n' });
-});
-
-test('answers 404 on any other address', async () => {
-  const res = await fetch(`${baseUrl}/other`);
-  assert.strictEqual(res.status, 404);
-});
 
 async function getState() {
   return (await fetch(`${baseUrl}/state`)).json();
 }
 
-async function sendCommand(body) {
-  return (await fetch(`${baseUrl}/command`, { method: 'POST', body })).status;
-}
-
-test('serves the web page', async () => {
-  const res = await fetch(baseUrl);
-  assert.strictEqual(res.status, 200);
-  assert.ok(res.headers.get('content-type').startsWith('text/html'));
-  assert.ok((await res.text()).includes('<title>Lie Detector</title>'));
+test('answers READY before the first game', async () => {
+  assert.deepStrictEqual(await post('/data', 'JOY:CENTER:CENTER\n'), { status: 200, text: 'READY\n' });
+  assert.strictEqual((await getState()).connected, true);
 });
 
-test('state shows the latest readings', async () => {
-  await send('HR:92\n');
-  await send('TOUCH:1\n');
-  await send('TOUCH:0\n');
-  const state = await getState();
-  assert.strictEqual(state.HR, 92);
-  assert.strictEqual(state.TOUCH, 0);
-  assert.strictEqual(state.connected, true);
-});
-
-for (const command of ['ASK', 'RESULT:TRUTH', 'RESULT:LIE']) {
-  test(`passes ${command} to the board until it changes`, async () => {
-    assert.strictEqual(await sendCommand(command), 200);
-    assert.deepStrictEqual(await send('HR:80\n'), { status: 200, text: `${command}\n` });
-    assert.deepStrictEqual(await send('HR:81\n'), { status: 200, text: `${command}\n` });
-    assert.strictEqual((await getState()).command, command);
+for (const line of ['', 'JOY:UP\n', 'JOY:UP:\n', 'JOY:UP:AROUND\n', 'JOY:UP:UP:UP\n', 'HELLO\n', 'JOY:UP:UP\nJOY:UP:UP\n']) {
+  test(`rejects ${JSON.stringify(line)}`, async () => {
+    assert.deepStrictEqual(await post('/data', line), { status: 400, text: 'ERROR\n' });
   });
 }
 
-test('rejects an unknown command and keeps the old one', async () => {
-  await sendCommand('ASK');
-  assert.strictEqual(await sendCommand('EXPLODE'), 400);
-  assert.strictEqual((await getState()).command, 'ASK');
+test('rejects a very long message', async () => {
+  assert.deepStrictEqual(await post('/data', 'JOY:UP:UP' + ' '.repeat(1000000)), { status: 400, text: 'ERROR\n' });
+});
+
+test('keeps the last direction of each joystick', async () => {
+  await post('/data', 'JOY:UP:LEFT\n');
+  await post('/data', 'JOY:CENTER:CENTER\n');
+  assert.deepStrictEqual((await getState()).directions, ['UP', 'LEFT']);
+  await post('/data', 'JOY:CENTER:DOWN\n');
+  assert.deepStrictEqual((await getState()).directions, ['UP', 'DOWN']);
+  await post('/data', 'JOY:RIGHT:CENTER\n');
+  assert.deepStrictEqual((await getState()).directions, ['RIGHT', 'DOWN']);
+});
+
+test('tells where each joystick is now', async () => {
+  await post('/data', 'JOY:UP:PRESS\n');
+  assert.deepStrictEqual((await getState()).positions, ['UP', 'PRESS']);
+  await post('/data', 'JOY:CENTER:LEFT\n');
+  assert.deepStrictEqual((await getState()).positions, ['CENTER', 'LEFT']);
+});
+
+test('counts the presses of each joystick, and a held button once', async () => {
+  const [first, second] = (await getState()).presses;
+  for (const positions of ['PRESS:CENTER', 'PRESS:CENTER', 'CENTER:CENTER', 'CENTER:PRESS', 'CENTER:CENTER', 'CENTER:PRESS']) {
+    await post('/data', `JOY:${positions}\n`);
+  }
+  assert.deepStrictEqual((await getState()).presses, [first + 1, second + 2]);
+});
+
+test('passes the game state to the board until it changes', async () => {
+  for (const state of ['PLAY:0', 'PLAY:12', 'OVER:12']) {
+    assert.strictEqual((await post('/command', state)).status, 200);
+    assert.strictEqual((await post('/data', 'JOY:CENTER:CENTER\n')).text, `${state}\n`);
+    assert.strictEqual((await post('/data', 'JOY:CENTER:CENTER\n')).text, `${state}\n`);
+  }
+});
+
+test('a new game forgets the old directions', async () => {
+  await post('/data', 'JOY:UP:DOWN\n');
+  await post('/command', 'PLAY:0');
+  assert.deepStrictEqual((await getState()).directions, [null, null]);
+});
+
+test('rejects an unknown game state and keeps the old one', async () => {
+  await post('/command', 'PLAY:3');
+  assert.strictEqual((await post('/command', 'EXPLODE')).status, 400);
+  assert.strictEqual((await post('/data', 'JOY:CENTER:CENTER\n')).text, 'PLAY:3\n');
+});
+
+test('serves the page and the game rules', async () => {
+  const page = await fetch(baseUrl);
+  assert.ok(page.headers.get('content-type').startsWith('text/html'));
+  assert.ok((await page.text()).includes('<title>Snake</title>'));
+  const script = await fetch(`${baseUrl}/snake.js`);
+  assert.ok(script.headers.get('content-type').startsWith('text/javascript'));
+});
+
+test('answers 404 on any other address', async () => {
+  assert.strictEqual((await fetch(`${baseUrl}/other`)).status, 404);
 });
