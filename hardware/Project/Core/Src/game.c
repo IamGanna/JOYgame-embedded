@@ -141,6 +141,10 @@ static void show_state(const char *state)
   }
 
   const char *race = state + 5;
+  if (strlen(race) < RACE_ID_LENGTH + 2U)  /* Require the ID, separator, and a stage. */
+  {
+    return;
+  }
   for (size_t i = 0; i < RACE_ID_LENGTH; i++)
   {
     char c = race[i];
@@ -175,7 +179,7 @@ static void show_state(const char *state)
 void game_run(void)
 {
   char message[24];
-  char reply[sizeof "RACE:01234567-89ab-cdef-0123-456789abcdef:WIN1"];
+  char reply[sizeof "RACE:01234567-89ab-cdef-0123-456789abcdef:WIN1"] = {0};
   char line[sizeof message + sizeof reply + sizeof " -> \r\n"];
 
   modules_init();
