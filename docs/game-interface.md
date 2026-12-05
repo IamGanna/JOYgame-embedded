@@ -105,11 +105,16 @@ Supported extensions: `css`, `js`, `mjs`, `json`, `png`, `jpg`, `jpeg`, `gif`,
 `webp`, `avif`, `svg`, `ico`, `woff`, `woff2`, `ttf`, `otf`, `mp3`, `ogg`, `wav`.
 Use letters, digits, underscores, hyphens, and dots in filenames and folder names;
 each name must start with a letter, digit, underscore, or hyphen. Spaces, dotfiles,
-directory listings, other extensions, and links escaping the public directory
-are rejected. Asset URLs support query strings such as `?v=2`.
+directory listings, other extensions, and all symlinks/junctions are rejected,
+including links to another location inside `public/`. The public root itself
+must also be a real directory. Use actual files and folders with exact matching
+names. URL parts select entries returned by directory listings; they are not
+joined directly into filesystem paths. New assets are available without a server
+restart. Asset URLs support query strings such as `?v=2`.
 
 Everything placed here must be intended for browser download. Keep `.env`,
 credentials, server modules, tests, and database scripts outside `web/public/`.
+This directory is for team-controlled deployment assets, not untrusted uploads.
 The server cannot identify a secret copied into an otherwise allowed public file.
 Production assets require the same operator authentication as the page.
 

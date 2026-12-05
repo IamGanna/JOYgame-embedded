@@ -34,14 +34,20 @@ async function readAsset(publicDir, pathname) {
   const type = ASSET_TYPES[path.extname(parts.at(-1)).toLowerCase()];
   if (!type) return null;
   try {
-    const filename = await fs.promises.realpath(path.join(publicDir, ...parts));
-    const relative = path.relative(publicDir, filename);
-    // Resolve links/junctions before checking containment; never follow one outside public/.
-    if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || relative === '..') return null;
-    if (relative.split(path.sep).some((part) => part.startsWith('.'))
-      || !ASSET_TYPES[path.extname(filename).toLowerCase()]) return null;
-    if (!(await fs.promises.stat(filename)).isFile()) return null;
-    return { type, content: await fs.promises.readFile(filename) };
+    if (!(await fs.promises.lstat(publicDir)).isDirectory()) return null;
+    let directory = publicDir;
+    // URL parts only select entries. Build filesystem paths from directory listings.
+    // Dirent type checks exclude symlinks/junctions, even to another public location.
+    for (const part of parts.slice(0, -1)) {
+      const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+      const folder = entries.find((entry) => entry.name === part && entry.isDirectory());
+      if (!folder) return null;
+      directory = path.join(directory, folder.name);
+    }
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    const file = entries.find((entry) => entry.name === parts.at(-1) && entry.isFile());
+    if (!file) return null;
+    return { type, content: await fs.promises.readFile(path.join(directory, file.name)) };
   } catch (error) {
     if (['ENOENT', 'ENOTDIR', 'EISDIR', 'ELOOP'].includes(error.code)) return null;
     throw error;

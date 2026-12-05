@@ -119,6 +119,30 @@ test('links inside public cannot bypass hidden directory protection', async (t) 
   assert.equal((await request('/assets/alias/credentials.js')).status, 404);
 });
 
+test('asset directory links are rejected even when their target is public', async (t) => {
+  const { publicDir } = await assetFixture(t);
+  const nested = path.join(publicDir, 'nested');
+  await fs.writeFile(path.join(nested, 'view.js'), 'public module fixture');
+  await fs.symlink(nested, path.join(publicDir, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  const request = await start(t, { publicDir });
+  const response = await request('/assets/nested/view.js');
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), 'public module fixture');
+  assert.equal((await request('/assets/alias/view.js')).status, 404);
+});
+
+test('asset root must be a real directory, not a link or regular file', async (t) => {
+  const { directory, publicDir } = await assetFixture(t);
+  const file = path.join(publicDir, 'view.js');
+  const linkedRoot = path.join(directory, 'linked-public');
+  await fs.writeFile(file, 'public module fixture');
+  await fs.symlink(publicDir, linkedRoot, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const root of [linkedRoot, file, path.join(directory, 'missing')]) {
+    const request = await start(t, { publicDir: root });
+    assert.equal((await request('/assets/view.js')).status, 404);
+  }
+});
+
 test('hardware expiry neutralizes input; reconnect restores press edge detection', async (t) => {
   let now = 100;
   const request = await start(t, { now: () => now });
