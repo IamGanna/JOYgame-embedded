@@ -71,6 +71,24 @@ test('passes the game state to the board until it changes', async () => {
   }
 });
 
+test('passes each race stage and its race ID to the board', async () => {
+  const raceId = '12345678-1234-4234-8234-123456789abc';
+  for (const stage of ['3', '2', '1', 'GO', 'WIN1', 'WIN2', 'END1', 'END2']) {
+    const state = `RACE:${raceId}:${stage}`;
+    assert.deepStrictEqual(await post('/command', state), { status: 200, text: 'OK\n' });
+    const response = await fetch(`${baseUrl}/data`, { method: 'POST', body: 'JOY:CENTER:CENTER\n' });
+    assert.strictEqual(response.headers.get('content-length'), String(Buffer.byteLength(`${state}\n`)));
+    assert.strictEqual(await response.text(), `${state}\n`);
+  }
+  for (const state of [`RACE:${raceId}:4`, `RACE:${raceId}:WIN3`, `RACE:${raceId}:END2:GO`,
+    `RACE:${raceId.toUpperCase()}:GO`, 'RACE:invalid-id:GO']) {
+    assert.strictEqual((await post('/command', state)).status, 400);
+    assert.strictEqual((await post('/data', 'JOY:CENTER:CENTER\n')).text, `RACE:${raceId}:END2\n`);
+  }
+  await post('/command', 'READY');
+  assert.strictEqual((await post('/data', 'JOY:CENTER:CENTER\n')).text, 'READY\n');
+});
+
 test('a new game forgets the old directions', async () => {
   await post('/data', 'JOY:UP:DOWN\n');
   await post('/command', 'PLAY:0');

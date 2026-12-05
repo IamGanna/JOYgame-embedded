@@ -9,9 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define REPLY_TIMEOUT_MS 3000   /* longer than the ESP32 waits for the server */
+#define REPLY_TIMEOUT_MS 5000
+#define POLL_DELAY_MS    50
 #define JOY_CENTER       2048
 #define JOY_DEAD_ZONE    600    /* how far to push before it counts */
+#define RACE_ID_LENGTH   36
 
 extern UART_HandleTypeDef huart2;       /* to the PC */
 static UART_HandleTypeDef huart1;       /* to the ESP32 */
@@ -44,9 +46,10 @@ static void esp_uart_init(void)
   }
 }
 
-/* Reads one line from the ESP32, without the newline. Returns 0 if none came in time. */
+/* A partial or invalid line is discarded through its next newline. */
 static int read_reply(char *reply, size_t size)
 {
+  static int discarding;
   size_t length = 0;
   uint32_t start = HAL_GetTick();
   uint8_t c;
@@ -59,13 +62,23 @@ static int read_reply(char *reply, size_t size)
     }
     if (c == '\n')
     {
+      int valid = !discarding && length > 0;
+      discarding = 0;
       reply[length] = '\0';
-      return 1;
+      return valid;
     }
-    if (length < size - 1)
+    if (c < ' ' || c > '~' || length == size - 1)
+    {
+      discarding = 1;
+    }
+    if (!discarding)
     {
       reply[length++] = (char)c;
     }
+  }
+  if (length > 0)
+  {
+    discarding = 1;
   }
   return 0;
 }
@@ -90,53 +103,83 @@ static const char *joystick_position(int player)
   return (y > 0) ? "DOWN" : "UP";
 }
 
-/* Shows the game state once, when it changes. The server repeats it in every reply.
- * Other replies, such as "NO WIFI", change nothing. */
+enum race_stage
+{
+  STAGE_INVALID, STAGE_THREE, STAGE_TWO, STAGE_ONE, STAGE_GO, STAGE_WINNER
+};
+
+static enum race_stage parse_stage(const char *stage)
+{
+  if (strcmp(stage, "3") == 0) return STAGE_THREE;
+  if (strcmp(stage, "2") == 0) return STAGE_TWO;
+  if (strcmp(stage, "1") == 0) return STAGE_ONE;
+  if (strcmp(stage, "GO") == 0) return STAGE_GO;
+  if (strcmp(stage, "WIN1") == 0 || strcmp(stage, "WIN2") == 0 ||
+      strcmp(stage, "END1") == 0 || strcmp(stage, "END2") == 0)
+  {
+    return STAGE_WINNER;
+  }
+  return STAGE_INVALID;
+}
+
+/* Each race advances through the countdown and can sound GO and the result once. */
 static void show_state(const char *state)
 {
-  static char shown[32] = "READY";
+  static char shown_race[RACE_ID_LENGTH];
+  static enum race_stage shown_stage;
 
-  if (strcmp(state, shown) == 0)
-  {
-    return;
-  }
-
-  if (strcmp(state, "READY") == 0)
+  if (strcmp(state, "READY") == 0 || strcmp(state, "NO WIFI") == 0 ||
+      strcmp(state, "NO SERVER") == 0 || strcmp(state, "NO TIME") == 0 ||
+      strcmp(state, "BAD CONFIG") == 0)
   {
     led_set(0, 0, 0);
+    return;
   }
-  else if (strncmp(state, "PLAY:", 5) == 0)
-  {
-    if (strcmp(state, "PLAY:0") != 0)   /* the score changed, so the snake ate */
-    {
-      led_set(0, 1, 0);
-      buzzer_beep(30);              /* short, because the joysticks wait for it */
-    }
-    led_set(0, 0, 1);
-  }
-  else if (strncmp(state, "OVER:", 5) == 0)
-  {
-    led_set(1, 0, 0);
-    for (int i = 0; i < 3; i++)
-    {
-      buzzer_beep(200);
-      HAL_Delay(100);
-    }
-  }
-  else
+  if (strncmp(state, "RACE:", 5) != 0)
   {
     return;
   }
-  snprintf(shown, sizeof shown, "%s", state);
+
+  const char *race = state + 5;
+  for (size_t i = 0; i < RACE_ID_LENGTH; i++)
+  {
+    char c = race[i];
+    int separator = i == 8 || i == 13 || i == 18 || i == 23;
+    int hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    if (separator ? c != '-' : !hex)
+    {
+      return;
+    }
+  }
+  if (race[RACE_ID_LENGTH] != ':')
+  {
+    return;
+  }
+  enum race_stage stage = parse_stage(race + RACE_ID_LENGTH + 1);
+  const int same_race = memcmp(shown_race, race, RACE_ID_LENGTH) == 0;
+  if (stage == STAGE_INVALID || (same_race && stage < shown_stage))
+  {
+    return;
+  }
+
+  const int new_stage = !same_race || stage != shown_stage;
+  memcpy(shown_race, race, RACE_ID_LENGTH);
+  shown_stage = stage;
+  led_set(stage == STAGE_THREE, stage >= STAGE_ONE, stage == STAGE_TWO);
+  if (new_stage && (stage == STAGE_GO || stage == STAGE_WINNER))
+  {
+    buzzer_beep(60);
+  }
 }
 
 void game_run(void)
 {
   char message[24];
-  char reply[32];
-  char line[64];
+  char reply[sizeof "RACE:01234567-89ab-cdef-0123-456789abcdef:WIN1"];
+  char line[sizeof message + sizeof reply + sizeof " -> \r\n"];
 
   modules_init();
+  led_set(0, 0, 0);
   esp_uart_init();
 
   while (1)
@@ -147,13 +190,18 @@ void game_run(void)
     __HAL_UART_CLEAR_OREFLAG(&huart1);  /* drop anything left over from before */
     HAL_UART_Transmit(&huart1, (uint8_t *)message, n, HAL_MAX_DELAY);
 
-    if (!read_reply(reply, sizeof reply))
+    if (read_reply(reply, sizeof reply))
     {
+      show_state(reply);
+    }
+    else
+    {
+      led_set(0, 0, 0);
       snprintf(reply, sizeof reply, "no reply from ESP32");
     }
     n = snprintf(line, sizeof line, "JOY:%s:%s -> %s\r\n", first, second, reply);
     HAL_UART_Transmit(&huart2, (uint8_t *)line, n, HAL_MAX_DELAY);
 
-    show_state(reply);
+    HAL_Delay(POLL_DELAY_MS);
   }
 }

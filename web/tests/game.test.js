@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGame, PHYSICS, hardwareCommand } = require('../game/game.js');
 const { TRACK, onRoad, crossing } = require('../game/track.js');
+const raceId = '12345678-1234-4234-8234-123456789abc';
 
 function advance(game, seconds, inputs = [], hz = 120) {
   for (let i = 0; i < Math.round(seconds * hz); i++) game.updateGame(1 / hz, inputs);
@@ -23,7 +24,7 @@ function pilot(p, target) {
   const error = Math.atan2(Math.sin(angle), Math.cos(angle));
   return { throttle: p.speed < 125 ? 1 : 0, brake: 0, steer: Math.max(-1, Math.min(1, error * 2)) };
 }
-function runRace(game, activePlayers = [true, false]) {
+function runRace(game, activePlayers = [true, false], stopAtWinner = false) {
   const next = [0, 0];
   let state = game.getGameState();
   for (let frame = 0; frame < 60 * 100 && state.phase !== 'FINISHED'; frame++) {
@@ -33,6 +34,7 @@ function runRace(game, activePlayers = [true, false]) {
       return pilot(p, route[next[i]]);
     });
     state = game.updateGame(1 / 60, inputs);
+    if (stopAtWinner && state.winner) break;
   }
   return state;
 }
@@ -43,14 +45,17 @@ test('ready, countdown, and no movement before playing', () => {
   advance(game, 1, [{ throttle: 1 }]);
   assert.equal(game.getGameState().elapsedTime, 0);
   game.startGame();
-  advance(game, 2, [{ throttle: 1 }]);
+  assert.equal(hardwareCommand(game.getGameState(), raceId), `RACE:${raceId}:3`);
+  assert.equal(hardwareCommand(advance(game, 1), raceId), `RACE:${raceId}:2`);
+  advance(game, 1, [{ throttle: 1 }]);
   const state = game.getGameState();
   assert.equal(state.phase, 'COUNTDOWN');
   assert.equal(state.players[0].x, TRACK.starts[0].x);
-  assert.equal(hardwareCommand(state), 'PLAY:0');
+  assert.equal(hardwareCommand(state, raceId), `RACE:${raceId}:1`);
   game.startGame();
   advance(game, 1);
   assert.equal(game.getGameState().phase, 'PLAYING');
+  assert.equal(hardwareCommand(game.getGameState(), raceId), `RACE:${raceId}:GO`);
 });
 
 test('acceleration moves only the controlled car and friction slows it', () => {
@@ -156,9 +161,20 @@ test('skipped checkpoint cannot be replaced by a later gate', () => {
   assert.equal(p.completedLaps, 0);
 });
 
-test('real driving completes three valid laps, times them, and finishes once', () => {
+test('first finisher is declared immediately, then a stationary opponent has 30 seconds to finish', () => {
   const game = playing();
-  const state = runRace(game);
+  const firstFinish = runRace(game, [true, false], true);
+  assert.equal(firstFinish.phase, 'PLAYING');
+  assert.equal(firstFinish.winner, 1);
+  assert.ok(firstFinish.finishTimeRemaining > 29.98 && firstFinish.finishTimeRemaining <= 30);
+  assert.equal(hardwareCommand(firstFinish, raceId), `RACE:${raceId}:WIN1`);
+  assert.throws(() => game.getRaceResult(raceId));
+  const waiting = advance(game, 29.9, [{ throttle: 1 }, { throttle: 1 }]);
+  assert.equal(waiting.phase, 'PLAYING');
+  assert.equal(waiting.players[0].x, firstFinish.players[0].x);
+  assert.equal(waiting.players[0].y, firstFinish.players[0].y);
+  assert.ok(waiting.players[1].x > firstFinish.players[1].x);
+  const state = advance(game, 0.2);
   assert.equal(state.phase, 'FINISHED');
   assert.equal(state.winner, 1);
   const [a, b] = state.players;
@@ -167,11 +183,11 @@ test('real driving completes three valid laps, times them, and finishes once', (
   assert.equal(a.bestLapTime, Math.min(...a.lapTimes));
   assert.ok(a.lapTimes.every((time) => time > 10));
   assert.ok(Math.abs(a.lapTimes.reduce((a, b) => a + b, 0) - a.finishTime) < 1e-8);
-  assert.equal(a.finishTime, state.elapsedTime);
+  assert.equal(a.finishTime + 30, state.elapsedTime);
   assert.equal(b.finishTime, null);
   assert.equal(a.position, 1);
-  assert.equal(hardwareCommand(state), 'OVER:3');
-  const result = game.getRaceResult('12345678-1234-4234-8234-123456789abc', ['Alice', 'Bob']);
+  assert.equal(hardwareCommand(state, raceId), `RACE:${raceId}:END1`);
+  const result = game.getRaceResult(raceId, ['Alice', 'Bob']);
   assert.doesNotThrow(() => require('../backend/results.js').validateResult(result));
   assert.deepEqual(advance(game, 1, [{ throttle: 1 }]), state);
 });
@@ -184,14 +200,39 @@ test('player two can win independently, and reset clears the whole race', () => 
   assert.equal(hardwareCommand(game.getGameState()), 'READY');
 });
 
+function finishTestTrack(offset) {
+  // A wider road lets both cars follow the same controls side by side.
+  return { ...TRACK, id: 'finish-test',
+    outer: [[-100, -100], [900, -100], [900, 700], [-100, 700]],
+    inner: [[260, 240], [540, 240], [560, 260], [560, 340], [540, 360], [260, 360], [240, 340], [240, 260]],
+    starts: [TRACK.starts[0], { ...TRACK.starts[1], x: 340 + offset }],
+  };
+}
+
+test('the second driver can pass the parked winner to register a separate finish time', () => {
+  const game = playing({ track: finishTestTrack(-15) });
+  let state = game.getGameState(), next = 0, firstFinish;
+  for (let frame = 0; frame < 120 * 60 && state.phase !== 'FINISHED'; frame++) {
+    const p = state.players[0];
+    if (Math.hypot(p.x - route[next][0], p.y - route[next][1]) < 65) next = (next + 1) % route.length;
+    const input = pilot(p, route[next]);
+    state = game.updateGame(1 / 120, [input, input]);
+    if (state.winner && state.phase === 'PLAYING') firstFinish ??= state;
+  }
+  assert.ok(firstFinish);
+  assert.equal(state.phase, 'FINISHED');
+  const [first, second] = state.players;
+  assert.equal(state.winner, 1);
+  assert.equal(first.finishTime, firstFinish.players[0].finishTime);
+  assert.equal(first.x, firstFinish.players[0].x);
+  assert.equal(first.y, firstFinish.players[0].y);
+  assert.ok(second.finishTime > first.finishTime);
+  assert.equal(second.finishTime, state.elapsedTime);
+});
+
 for (const [offset, expectedWinner] of [[0, 1], [0.001, 2], [-0.001, 1]]) {
   test(`same-step finishes use crossing time, then player ID (player 2 offset ${offset})`, () => {
-    // Wider road lets both cars follow identical controls without wall collisions.
-    const track = { ...TRACK, id: 'finish-test',
-      outer: [[-100, -100], [900, -100], [900, 700], [-100, 700]],
-      inner: [[260, 240], [540, 240], [560, 260], [560, 340], [540, 360], [260, 360], [240, 340], [240, 260]],
-      starts: [TRACK.starts[0], { ...TRACK.starts[1], x: 340 + offset }],
-    };
+    const track = finishTestTrack(offset);
     const game = playing({ track });
     // Delay the reference finish so it supplies full-step positions even when
     // the tested race stops partway through that step. Do not duplicate physics.
@@ -221,13 +262,13 @@ for (const [offset, expectedWinner] of [[0, 1], [0.001, 2], [-0.001, 1]]) {
     else assert.ok(fractions[expectedWinner - 1] < fractions[2 - expectedWinner]);
     assert.equal(state.winner, expectedWinner);
     const winner = state.players[expectedWinner - 1], loser = state.players[2 - expectedWinner];
-    assert.equal(winner.finishTime, state.elapsedTime);
+    assert.equal(loser.finishTime, state.elapsedTime);
     assert.ok(Math.abs(winner.finishTime - (previous.elapsedTime + fractions[expectedWinner - 1] / 120)) < 1e-8);
     assert.equal(winner.completedLaps, 3);
-    assert.equal(loser.completedLaps, 2);
-    assert.equal(loser.finishTime, null);
+    assert.equal(loser.completedLaps, 3);
+    assert.ok(Math.abs(loser.finishTime - (previous.elapsedTime + fractions[2 - expectedWinner] / 120)) < 1e-8);
     assert.equal(winner.position, 1);
-    assert.equal(hardwareCommand(state), 'OVER:5');
+    assert.equal(hardwareCommand(state, raceId), `RACE:${raceId}:END${expectedWinner}`);
     assert.deepEqual(game.updateGame(0.25, [lastInput, lastInput]), state);
   });
 }

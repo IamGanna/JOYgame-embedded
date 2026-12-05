@@ -4,53 +4,105 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JOY Racing</title>
-  <style>
-    :root { color-scheme: light; --ink: #161616; --paper: #fff; --accent: #e4002b; --line: #ccc; }
-    * { box-sizing: border-box; }
-    body { margin: 24px auto; padding: 0 20px; max-width: 1100px; color: var(--ink); background: var(--paper); font: 16px/1.5 "Helvetica Neue", Arial, sans-serif; }
-    h1 { margin-bottom: 8px; font-size: 28px; }
-    p { margin: 8px 0 16px; }
-    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
-    label { display: grid; gap: 4px; }
-    input, button { font: inherit; padding: 7px 10px; }
-    input { width: 160px; }
-    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-    #phase { font-size: 22px; font-weight: 700; }
-    canvas { display: block; width: 100%; max-width: 800px; height: auto; border: 1px solid var(--line); }
-    .table-scroll { overflow-x: auto; margin-top: 16px; }
-    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
-    #result { overflow-wrap: anywhere; }
-    @media (max-width: 500px) { body { margin-top: 12px; padding: 0 12px; } h1 { font-size: 24px; } }
-  </style>
+  <meta name="description" content="Race three laps on Dirt Circuit with two players and the JOY board.">
+  <link rel="stylesheet" href="/assets/race.css">
   <script defer src="/track.js"></script>
   <script defer src="/game.js"></script>
   <script defer src="/controller.js"></script>
   <script defer src="/race.js"></script>
 </head>
 <body>
-  <h1>JOY Racing</h1>
-  <p>Two players, three laps. Race on the shared track using joysticks or the keyboard.</p>
-  <p>Player 1 (red): W accelerates, S brakes or reverses, A/D steer. Player 2 (black): arrow keys.
-    Enter starts or restarts. Coast while steering with a joystick. Drive clockwise through gates 1, 2, 3, then FINISH. Complete three laps.</p>
-  <div class="controls">
-    <label>Player 1 name <input id="name1" value="Player 1" maxlength="40" required></label>
-    <label>Player 2 name <input id="name2" value="Player 2" maxlength="40" required></label>
-    <button id="start" type="button">Start race</button>
-    <button id="reset" type="button">Reset race</button>
-    <button id="save" type="button" disabled>Save result</button>
-  </div>
-  <p id="phase" role="status">READY</p>
-  <p id="connection">Checking hardware connection</p>
-  <canvas id="track" width="800" height="600" aria-label="Shared racing track. Player values are listed in the table below."></canvas>
-  <div class="table-scroll">
-    <table>
-      <caption>Live simulation values. All times are seconds; speed is track units per second.</caption>
-      <thead><tr><th>Player</th><th>Rank</th><th>Laps</th><th>Next gate</th><th>Speed</th><th>Race time</th><th>Lap time</th><th>Best lap</th><th>Finish</th><th>Collision</th></tr></thead>
-      <tbody id="players"></tbody>
-    </table>
-  </div>
-  <p id="result" role="status">Results are saved only when you choose Save result. Racing works without Supabase.</p>
-  <p>The race pauses while this tab is hidden. Keep only one game tab active to control the hardware.</p>
+  <main class="race">
+    <h1 class="sr-only">JOY Racing · Dirt Circuit</h1>
+    <canvas id="track" width="800" height="600" tabindex="0" aria-label="Dirt Circuit racing track"></canvas>
+
+    <div class="menu-control">
+      <button id="open-menu" class="menu-toggle" type="button" aria-label="Open race menu"
+        aria-haspopup="dialog" aria-controls="race-menu" aria-expanded="false">
+        <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+      </button>
+      <p id="save-alert" class="save-alert" role="status" hidden>Open the menu to retry saving</p>
+    </div>
+
+    <div id="board-status" class="board-status" data-connected="false">
+      <span class="board-dot" aria-hidden="true"></span>
+      <span>STM32</span>
+      <strong id="connection" role="status">Checking</strong>
+    </div>
+
+    <time id="race-time" class="race-timer" role="timer" aria-label="Race time" hidden>00:00.00</time>
+
+    <div id="race-call" class="race-call" data-stage="ready">
+      <p id="phase" role="status">Ready</p>
+      <p id="race-prompt">Press a joystick to start</p>
+      <p id="finish-clock" role="timer" hidden></p>
+    </div>
+
+    <section class="player-card player-one" aria-label="Player 1 race status">
+      <div class="player-heading">
+        <span class="player-number" aria-hidden="true">01</span>
+        <h2 id="driver1">Player 1</h2>
+        <span id="position1" class="player-rank" aria-label="Position">1st</span>
+      </div>
+      <dl class="player-stats">
+        <div><dt>Laps</dt><dd id="laps1">0 / 3</dd></div>
+        <div id="result1" hidden><dt>Finish</dt><dd id="finish1"></dd></div>
+      </dl>
+    </section>
+
+    <section class="player-card player-two" aria-label="Player 2 race status">
+      <div class="player-heading">
+        <span class="player-number" aria-hidden="true">02</span>
+        <h2 id="driver2">Player 2</h2>
+        <span id="position2" class="player-rank" aria-label="Position">2nd</span>
+      </div>
+      <dl class="player-stats">
+        <div><dt>Laps</dt><dd id="laps2">0 / 3</dd></div>
+        <div id="result2" hidden><dt>Finish</dt><dd id="finish2"></dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <dialog id="race-menu" class="race-menu" aria-labelledby="menu-title">
+    <header class="drawer-heading">
+      <h2 id="menu-title">Race menu</h2>
+      <button id="close-menu" class="drawer-close" type="button" aria-label="Close race menu" autofocus>
+        <span aria-hidden="true">×</span>
+      </button>
+    </header>
+
+    <section class="drawer-section history" aria-labelledby="history-title">
+      <div class="section-heading">
+        <h3 id="history-title">Race history</h3>
+        <button id="refresh-history" type="button">Refresh</button>
+      </div>
+      <p id="history-status" role="status">Loading race history…</p>
+      <ol id="race-history" class="history-list" aria-label="Recent races, newest first"></ol>
+      <div id="save-result" class="save-result">
+        <p id="result" role="status" tabindex="-1">Completed races save automatically.</p>
+        <button id="retry-result" type="button" hidden>Retry save</button>
+      </div>
+    </section>
+
+    <section class="drawer-section setup" aria-labelledby="setup-title">
+      <div class="section-heading">
+        <h3 id="setup-title">Race setup</h3>
+        <button id="reset" type="button">Reset race</button>
+      </div>
+      <label for="name1">Player 1 name</label>
+      <input id="name1" value="Player 1" maxlength="40" required spellcheck="false" autocomplete="off" aria-describedby="name-error1">
+      <p id="name-error1" class="name-error" aria-live="polite" hidden></p>
+      <label for="name2">Player 2 name</label>
+      <input id="name2" value="Player 2" maxlength="40" required spellcheck="false" autocomplete="off" aria-describedby="name-error2">
+      <p id="name-error2" class="name-error" aria-live="polite" hidden></p>
+    </section>
+
+    <details class="drawer-section control-guide">
+      <summary>Controls and course</summary>
+      <p>Press either joystick to start. Push up to accelerate, down to brake or reverse, and left or right to steer while coasting.</p>
+      <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> for Player 1. Arrow keys for Player 2. <kbd>Enter</kbd> starts a race from the track.</p>
+      <p>Pass gates <strong>1</strong>, <strong>2</strong>, and <strong>3</strong>, then cross the finish line. The race pauses when this tab is hidden.</p>
+    </details>
+  </dialog>
 </body>
 </html>

@@ -4,9 +4,10 @@ Term project for Embedded System Lab (2110366), semester 2026/1.
 
 ## Racing game
 
-This is a two-player racing game with shared track geometry, joystick and keyboard
-controls, a result API, and an optional Supabase database. The first player to
-complete three valid laps wins. The current page uses a simple temporary track.
+JOY Racing is a two-player rally game on one shared track. Both players can drive
+with the STM32 joysticks. The first player to complete three valid laps wins, and
+the other player has 30 seconds to finish. Completed races save automatically
+when Supabase is configured. The History view shows the winner and both times.
 
 Use Node.js 22 or newer. From `web/`, run `node server.js`, then open
 http://localhost:3000/ to race. Player 1 uses WASD,
@@ -22,20 +23,11 @@ The old `/race-test` link redirects to `/`.
   manual racing checks. New assets go in `web/public/` and load at `/assets/`.
 - [Database and API setup](docs/database.md): SQL migration, optional environment
   variables, result retries, production protection, and hardware HTTPS coordination.
-- [Hardware protocol](docs/protocol.md): existing messages and racing lap scores.
+- [Hardware protocol](docs/protocol.md): joystick input, countdown colors, and start and winner signals.
 
-The leaderboard returns only the active track and rules version; historical
-records remain stored. Change the track ID when playable geometry changes.
-Both players support independent joystick direction mappings. Final rendering,
-calibration UI, physical board checks, and deployment belong to the assigned
-teammates; see the handoff guides above for their configuration and checklists.
-
-Automated tests use mocked Supabase and a simulated browser environment. A manual
-race was saved to live Supabase and found by its race ID in the leaderboard on
-2026-12-05. That smoke check does not verify concurrent database writes, database
-access rules, or physical hardware. See the verification notes in
-[docs/database.md](docs/database.md). Board testing and Render deployment remain
-with the assigned teammates.
+History includes saved races from older rules versions. The leaderboard returns
+finishes for the active track and rules version. Change the track ID when playable
+geometry changes. [Deployment and verification notes](docs/database.md)
 
 ## Group Members
 
@@ -97,11 +89,9 @@ flowchart LR
 
 1. The STM32 reads the joystick and sends its position to the ESP32. The STM32 has no Wi-Fi, so the ESP32 passes it to the server.
 2. The web page asks the server for both joystick positions and runs the racing simulation.
-3. The server answers the STM32 with the state of the race. The existing firmware
-   uses blue for playing, a green flash and a beep when it receives a changed
-   nonzero PLAY score, and red with three beeps when the race finishes. A score is
-   the total completed laps; the winning lap sends OVER directly. These signals
-   still require physical testing.
+3. The server answers the STM32 with the state of the race. The three countdown
+   counts light red, blue, then green. The buzzer sounds once at GO and once when
+   the winner crosses the finish line.
 
 ## Project Structure
 
@@ -136,8 +126,9 @@ web/
 Disk locations do not change browser URLs: `/` still serves the racing page,
 and `/race.js`, `/game.js`, `/track.js`, and `/controller.js` still work.
 Additional public assets load at `/assets/`. Backend code, tests, and environment
-files have no static route. Start the same single Render Web Service with
-`node server.js` and `web/` as its root directory.
+files have no static route. On Render, use `web/` as the service root and
+`node server.js` as the start command. Set up Supabase and the board's HTTPS
+connection using the [deployment guide](docs/database.md#production-access-and-hardware-coordination).
 
 Edit `Project.ioc` with STM32CubeMX, the pin setup tool built into STM32CubeIDE. After saving, it regenerates part of the code in `Core/`.
 
@@ -162,5 +153,5 @@ You need Node.js. In the `web/` folder, run `node server.js`. Then open http://l
 
 Without the boards, player 1 uses WASD and player 2 uses the arrow keys. Press Enter
 to start or restart after finishing. With the boards, joystick 1 controls player 1
-and joystick 2 controls player 2. The ESP32 needs your Wi-Fi details. See the full
-test in [docs/hardware_test.md](docs/hardware_test.md).
+and joystick 2 controls player 2. Wait for the board connection indicator before
+pressing either joystick to start. See the full [board test](docs/hardware_test.md).

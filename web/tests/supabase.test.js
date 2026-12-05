@@ -65,6 +65,39 @@ test('leaderboard filters active track and rules before ordering and limiting, p
   assert.deepEqual(await db.getLeaderboard(1), [rows[4]]);
   assert.equal(rows.length, 5); // Historical rows remain stored.
 });
+test('history queries races across rules versions and returns only the display fields', async () => {
+  const latestId = '12345678-1234-4234-8234-123456789abd';
+  const olderId = '12345678-1234-4234-8234-123456789abc';
+  const requests = [];
+  const db = createSupabase({ env, fetchImpl: async (url, options) => {
+    requests.push({ url: new URL(url), options });
+    return Response.json([
+      { id: latestId, completed_at: '2026-12-06T00:00:00Z', winner: 2, rules_version: 2,
+        race_players: [{ player_id: 1, name: 'Alice', finish_time: 70 },
+          { player_id: 2, name: 'Bob', finish_time: 63, best_lap_time: 20 }] },
+      { id: olderId, completed_at: '2026-12-05T00:00:00Z', winner: 1, rules_version: 1,
+        race_players: [{ player_id: 1, name: 'Alice', finish_time: 64 },
+          { player_id: 2, name: 'Bob', finish_time: null }] },
+    ]);
+  } });
+  assert.deepEqual(await db.getHistory(), [
+    { raceId: latestId, completedAt: '2026-12-06T00:00:00Z', winner: 2,
+      players: [{ id: 1, name: 'Alice', finishTime: 70 }, { id: 2, name: 'Bob', finishTime: 63 }] },
+    { raceId: olderId, completedAt: '2026-12-05T00:00:00Z', winner: 1,
+      players: [{ id: 1, name: 'Alice', finishTime: 64 }, { id: 2, name: 'Bob', finishTime: null }] },
+  ]);
+  await assert.rejects(db.getHistory(101), TypeError);
+  assert.equal(requests.length, 1);
+  const { url, options } = requests[0];
+  assert.equal(url.pathname, '/rest/v1/races');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    select: 'id,completed_at,winner,race_players(player_id,name,finish_time)',
+    order: 'completed_at.desc,id.asc',
+    'race_players.order': 'player_id.asc',
+    limit: '20',
+  });
+  assert.equal(options.headers.apikey, env.SUPABASE_SECRET_KEY);
+});
 test('database conflicts, failures, malformed responses and timeouts are sanitized', async () => {
   for (const [fetchImpl, code] of [
     [async () => new Response('{"code":"23505","message":"private SQL"}', { status: 409 }), 'RESULT_CONFLICT'],

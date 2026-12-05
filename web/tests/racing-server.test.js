@@ -7,8 +7,8 @@ const { createServer } = require('../server.js');
 const { StorageError } = require('../backend/supabase.js');
 
 function result() {
-  return { raceId: '12345678-1234-4234-8234-123456789abc', trackId: 'lab-loop-v1', rulesVersion: 1,
-    winner: 1, elapsedTime: 63, players: [
+  return { raceId: '12345678-1234-4234-8234-123456789abc', trackId: 'lab-loop-v1', rulesVersion: 2,
+    winner: 1, elapsedTime: 93, players: [
       { id: 1, name: 'Alice', completedLaps: 3, finishTime: 63, bestLapTime: 20, lapTimes: [21, 22, 20] },
       { id: 2, name: 'Bob', completedLaps: 0, finishTime: null, bestLapTime: null, lapTimes: [] },
     ] };
@@ -165,6 +165,23 @@ test('hardware expiry neutralizes input; reconnect restores press edge detection
   assert.equal(await (await request('/data', { method: 'POST', body: 'JOY:CENTER:CENTER' })).text(), 'READY\n');
 });
 
+test('race feedback expires independently of the connected board and refreshes on a browser heartbeat', async (t) => {
+  let now = 100;
+  const request = await start(t, { now: () => now });
+  const stage = 'RACE:12345678-1234-4234-8234-123456789abc:GO';
+  const sendStage = () => request('/command', { method: 'POST', body: stage });
+  const poll = async () => (await request('/data', { method: 'POST', body: 'JOY:CENTER:CENTER' })).text();
+  await sendStage();
+  now += 4000;
+  assert.equal(await poll(), stage + '\n');
+  await sendStage();
+  now += 4999;
+  assert.equal(await poll(), stage + '\n');
+  now += 1;
+  assert.equal(await poll(), 'READY\n');
+  assert.equal((await (await request('/state')).json()).connected, true);
+});
+
 test('new results, retries, concurrent retries and conflicts use the mocked store', async (t) => {
   const saved = new Map();
   const request = await start(t, { store: { configured: true, saveResult: async (r) => {
@@ -203,10 +220,29 @@ test('leaderboard limits and health work with a mocked database', async (t) => {
   }
 });
 
+test('history serves normalized entries and enforces its default and maximum limits', async (t) => {
+  const limits = [];
+  const entries = [{ raceId: result().raceId, completedAt: '2026-12-05T00:00:00Z', winner: 1,
+    players: [{ id: 1, name: 'Alice', finishTime: 63 }, { id: 2, name: 'Bob', finishTime: null }] }];
+  const request = await start(t, { store: { getHistory: async (limit) => { limits.push(limit); return entries; } } });
+  for (const query of ['', '?limit=1', '?limit=100']) {
+    const response = await request(`/history${query}`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { entries });
+  }
+  for (const limit of ['0', '101', '-1', 'abc', '1.5', '1%26select=private']) {
+    const response = await request(`/history?limit=${limit}`);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'INVALID_LIMIT' });
+  }
+  assert.deepEqual(limits, [20, 1, 100]);
+});
+
 test('unconfigured storage returns 503 while hardware and gameplay assets keep working', async (t) => {
   const request = await start(t);
   assert.equal((await request('/results', postResult())).status, 503);
   assert.equal((await request('/leaderboard')).status, 503);
+  assert.equal((await request('/history')).status, 503);
   assert.deepEqual(await (await request('/health')).json(), { ok: true, persistenceConfigured: false });
   assert.equal((await request('/game.js')).status, 200);
   assert.equal((await request('/data', { method: 'POST', body: 'JOY:UP:DOWN' })).status, 200);
@@ -237,7 +273,7 @@ test('production serves racing behind authentication and redirects the old test 
   await fs.writeFile(path.join(publicDir, 'style.css'), 'body { color: white; }');
   const request = await start(t, { env: production, publicDir });
   assert.equal((await request('/health')).status, 200);
-  for (const route of ['/', '/state', '/game.js', '/race.js', '/race-test', '/leaderboard', '/assets/style.css']) assert.equal((await request(route)).status, 401);
+  for (const route of ['/', '/state', '/game.js', '/race.js', '/race-test', '/leaderboard', '/history', '/assets/style.css']) assert.equal((await request(route)).status, 401);
   assert.equal((await request('/assets/style.css', { headers: auth })).status, 200);
   for (const route of ['/backend/supabase.js', '/backend/results.js', '/tests/server.test.js', '/.env', '/.env.example']) {
     assert.equal((await request(route, { headers: auth })).status, 404);

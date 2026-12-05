@@ -4,7 +4,8 @@
   const { TRACK, onRoad, crossing } = typeof module !== 'undefined' && module.exports
     ? require('./track.js') : root.RacingTrack;
   const STEP = 1 / 120;
-  const RULES_VERSION = 1;
+  const RULES_VERSION = 2;
+  const FINISH_WINDOW_SECONDS = 30;
   const PHYSICS = Object.freeze({ radius: 12, acceleration: 110, braking: 220,
     friction: 24, maxSpeed: 220, reverseSpeed: 80, steering: 2.6 });
   const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -23,7 +24,7 @@
     function resetGame() {
       accumulator = 0;
       state = { phase: 'READY', trackId: track.id, rulesVersion: RULES_VERSION, lapsToWin: 3, countdown: 3,
-        elapsedTime: 0, winner: null, players: track.starts.map((start, i) => ({
+        elapsedTime: 0, winner: null, finishTimeRemaining: null, players: track.starts.map((start, i) => ({
           id: i + 1, ...start, speed: 0, radius: PHYSICS.radius, completedLaps: 0,
           currentLap: 1, lapTimes: [], bestLapTime: null, finishTime: null,
           lapStartedAt: 0, currentLapTime: 0, nextCheckpoint: 1,
@@ -78,17 +79,30 @@
       }
     }
 
+    function stopAt(p, previous, fraction) {
+      p.x = previous.x + (p.x - previous.x) * fraction;
+      p.y = previous.y + (p.y - previous.y) * fraction;
+      p.speed = 0;
+    }
+
     function tick(inputs) {
       if (state.phase === 'COUNTDOWN') {
         state.countdown = Math.max(0, state.countdown - STEP);
         if (state.countdown < 1e-9) { state.countdown = 0; state.phase = 'PLAYING'; }
         return;
       }
+      const startedAt = state.elapsedTime;
+      const winner = state.players.find((p) => p.id === state.winner);
+      const deadline = winner ? winner.finishTime + FINISH_WINDOW_SECONDS : Infinity;
+      let endsAt = Math.min(startedAt + STEP, deadline);
       const previous = state.players.map((p) => ({ x: p.x, y: p.y }));
-      state.players.forEach((p, i) => { drive(p, inputs?.[i]); walls(p, previous[i]); });
+      state.players.forEach((p, i) => {
+        if (p.finishTime !== null) return;
+        drive(p, inputs?.[i]); walls(p, previous[i]);
+      });
       const [a, b] = state.players;
       const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
-      if (distance < a.radius + b.radius) {
+      if (!winner && distance < a.radius + b.radius) {
         const nx = distance > 1e-9 ? dx / distance : 1;
         const ny = distance > 1e-9 ? dy / distance : 0;
         const push = (a.radius + b.radius - distance) / 2 + 0.001;
@@ -103,14 +117,15 @@
 
       const events = [];
       state.players.forEach((p, i) => {
+        if (p.finishTime !== null) return;
         const fraction = crossing(previous[i], p, track.checkpoints[p.nextCheckpoint]);
-        if (fraction !== null) events.push({ p, fraction });
+        if (fraction === null) return;
+        const at = startedAt + fraction * STEP;
+        if (at <= endsAt) events.push({ p, fraction, at });
       });
       // Earliest crossing wins. An exact same-step tie uses the lower player ID.
-      events.sort((a, b) => a.fraction - b.fraction || a.p.id - b.p.id);
-      let usedTime = STEP;
-      for (const { p, fraction } of events) {
-        const at = state.elapsedTime + fraction * STEP;
+      events.sort((a, b) => a.at - b.at || a.p.id - b.p.id);
+      for (const { p, fraction, at } of events) {
         if (p.nextCheckpoint === 0) {
           const lap = at - p.lapStartedAt;
           p.lapTimes.push(lap);
@@ -122,25 +137,31 @@
           p.nextCheckpoint = 1;
           if (p.completedLaps === 3) {
             p.finishTime = at;
-            state.winner = p.id;
-            state.phase = 'FINISHED';
-            usedTime = fraction * STEP;
-            break;
+            p.currentLapTime = lap;
+            stopAt(p, previous[p.id - 1], fraction);
+            if (state.winner === null) {
+              state.winner = p.id;
+            } else {
+              state.phase = 'FINISHED';
+              endsAt = at;
+              break;
+            }
           }
         } else {
           p.checkpointProgress++;
           p.nextCheckpoint = (p.nextCheckpoint + 1) % track.checkpoints.length;
         }
       }
-      state.elapsedTime += usedTime;
-      if (state.phase === 'FINISHED') {
-        state.players.forEach((p, i) => {
-          p.x = previous[i].x + (p.x - previous[i].x) * usedTime / STEP;
-          p.y = previous[i].y + (p.y - previous[i].y) * usedTime / STEP;
-          p.speed = 0;
-        });
-      }
-      state.players.forEach((p) => { p.currentLapTime = state.elapsedTime - p.lapStartedAt; });
+      if (endsAt === deadline) state.phase = 'FINISHED';
+      state.elapsedTime = endsAt;
+      const first = state.players.find((p) => p.id === state.winner);
+      state.finishTimeRemaining = first && state.phase === 'PLAYING'
+        ? first.finishTime + FINISH_WINDOW_SECONDS - endsAt : null;
+      state.players.forEach((p, i) => {
+        if (p.finishTime !== null) return;
+        p.currentLapTime = endsAt - p.lapStartedAt;
+        if (state.phase === 'FINISHED') stopAt(p, previous[i], (endsAt - startedAt) / STEP);
+      });
       rank();
     }
 
@@ -171,13 +192,15 @@
     return { startGame, updateGame, getGameState, resetGame, getRaceResult };
   }
 
-  function hardwareCommand(state) {
-    const score = state.players.reduce((total, p) => total + p.completedLaps, 0);
+  function hardwareCommand(state, raceId) {
     if (state.phase === 'READY') return 'READY';
-    return `${state.phase === 'FINISHED' ? 'OVER' : 'PLAY'}:${score}`;
+    if (state.phase === 'COUNTDOWN') return `RACE:${raceId}:${Math.ceil(state.countdown - 1e-9)}`;
+    if (state.phase === 'FINISHED') return `RACE:${raceId}:END${state.winner}`;
+    if (state.winner !== null) return `RACE:${raceId}:WIN${state.winner}`;
+    return `RACE:${raceId}:GO`;
   }
 
-  const api = { createGame, PHYSICS, RULES_VERSION, hardwareCommand };
+  const api = { createGame, PHYSICS, RULES_VERSION, FINISH_WINDOW_SECONDS, hardwareCommand };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RacingGame = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
