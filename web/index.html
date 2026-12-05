@@ -1,209 +1,56 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Snake</title>
+  <title>JOY Racing</title>
   <style>
-    body { font-family: sans-serif; text-align: center; background: #111; color: #eee; }
-    #players { display: flex; justify-content: center; gap: 24px; }
-    #message { font-size: 1.8em; }
-    canvas { background: #222; max-width: 100%; }
+    :root { color-scheme: light; --ink: #161616; --paper: #fff; --accent: #e4002b; --line: #ccc; }
+    * { box-sizing: border-box; }
+    body { margin: 24px auto; padding: 0 20px; max-width: 1100px; color: var(--ink); background: var(--paper); font: 16px/1.5 "Helvetica Neue", Arial, sans-serif; }
+    h1 { margin-bottom: 8px; font-size: 28px; }
+    p { margin: 8px 0 16px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+    label { display: grid; gap: 4px; }
+    input, button { font: inherit; padding: 7px 10px; }
+    input { width: 160px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    #phase { font-size: 22px; font-weight: 700; }
+    canvas { display: block; width: 100%; max-width: 800px; height: auto; border: 1px solid var(--line); }
+    .table-scroll { overflow-x: auto; margin-top: 16px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+    #result { overflow-wrap: anywhere; }
+    @media (max-width: 500px) { body { margin-top: 12px; padding: 0 12px; } h1 { font-size: 24px; } }
   </style>
+  <script defer src="/track.js"></script>
+  <script defer src="/game.js"></script>
+  <script defer src="/controller.js"></script>
+  <script defer src="/race.js"></script>
 </head>
 <body>
-  <h1>Snake</h1>
-  <p id="message" role="status">Player 1: press your joystick</p>
-
-  <div id="players">
-    <section>
-      <h2>Player 1</h2>
-      <p>Score: <span class="score">0</span> <span class="crashed"></span></p>
-      <canvas width="400" height="400" aria-label="Board of player 1"></canvas>
-    </section>
-    <section>
-      <h2>Player 2</h2>
-      <p>Score: <span class="score">0</span> <span class="crashed"></span></p>
-      <canvas width="400" height="400" aria-label="Board of player 2"></canvas>
-    </section>
+  <h1>JOY Racing</h1>
+  <p>Two players, three laps. Race on the shared track using joysticks or the keyboard.</p>
+  <p>Player 1 (red): W accelerates, S brakes or reverses, A/D steer. Player 2 (black): arrow keys.
+    Enter starts or restarts. Coast while steering with a joystick. Drive clockwise through gates 1, 2, 3, then FINISH. Complete three laps.</p>
+  <div class="controls">
+    <label>Player 1 name <input id="name1" value="Player 1" maxlength="40" required></label>
+    <label>Player 2 name <input id="name2" value="Player 2" maxlength="40" required></label>
+    <button id="start" type="button">Start race</button>
+    <button id="reset" type="button">Reset race</button>
+    <button id="save" type="button" disabled>Save result</button>
   </div>
-
-  <p>Joysticks: <span id="joysticks">waiting</span></p>
-  <p>No joysticks? Player 1 uses the arrow keys, player 2 uses W, A, S, D. Enter starts.</p>
-
-  <script src="snake.js"></script>
-  <script>
-    const STEP_MS = 150; // Lower is faster.
-    const HOLD_MS = 200; // How long a push must last in the calibration, so a short slip is not learned.
-    const COLORS = [['#8f8', '#4b4'], ['#8cf', '#48c']]; // Head and body of each player
-    const KEYS = {
-      ArrowUp: [0, 'UP'], ArrowDown: [0, 'DOWN'], ArrowLeft: [0, 'LEFT'], ArrowRight: [0, 'RIGHT'],
-      KeyW: [1, 'UP'], KeyS: [1, 'DOWN'], KeyA: [1, 'LEFT'], KeyD: [1, 'RIGHT'],
-    };
-    const sections = document.querySelectorAll('section');
-    const show = (id, text) => { document.getElementById(id).textContent = text; };
-
-    let games = [newGame(), newGame()];
-    let phase = 'choose'; // choose (who is player 1), calibrate, wait (for a press), countdown, play
-    let joystickOf = [0, 1]; // The joystick of each player
-    let meanings = [{}, {}]; // What each push of each player means, for example { LEFT: 'UP' }
-    let centered = false; // The joystick was let go since the last push of the calibration
-    let held; // Where that joystick is, and since when
-    let heldSince;
-    let connected = false;
-    let wanted = ['RIGHT', 'RIGHT'];
-    let lastPresses;
-    const timers = []; // The next step of each player
-    const turnedEarly = [false, false];
-
-    const totalScore = () => games[0].score + games[1].score;
-
-    function draw() {
-      games.forEach((game, player) => {
-        const section = sections[player];
-        const canvas = section.querySelector('canvas');
-        const pen = canvas.getContext('2d');
-        const cell = canvas.width / SIZE;
-        const fill = ([x, y], color) => {
-          pen.fillStyle = color;
-          pen.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
-        };
-        pen.clearRect(0, 0, canvas.width, canvas.height);
-        if (game.food) fill(game.food, '#e44');
-        game.snake.forEach((part, i) => fill(part, COLORS[player][i === 0 ? 0 : 1]));
-        section.querySelector('.score').textContent = game.score;
-        section.querySelector('.crashed').textContent = game.over ? '(out)' : '';
-      });
-    }
-
-    // Tells the board what to show on the LED and the buzzer.
-    function report(state) {
-      return fetch('/command', { method: 'POST', body: state }).catch(() => {});
-    }
-
-    async function start() {
-      phase = 'countdown';
-      games = [newGame(), newGame()];
-      wanted = ['RIGHT', 'RIGHT'];
-      draw();
-      report('PLAY:0');
-      for (let seconds = 3; seconds > 0; seconds--) {
-        show('message', `Starting in ${seconds}`);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      phase = 'play';
-      show('message', 'Playing');
-      games.forEach((game, player) => move(player));
-    }
-
-    function press(joystick) {
-      if (phase === 'choose') {
-        joystickOf = [joystick, 1 - joystick];
-        phase = 'calibrate';
-      } else if (phase === 'wait') {
-        start();
-      }
-    }
-
-    // Asks each player to push every way, so it does not matter how the joystick is held.
-    function calibrate(positions) {
-      const asks = Object.keys(MOVES);
-      const learned = (player) => Object.keys(meanings[player]).length;
-      const player = learned(0) < asks.length ? 0 : 1;
-      const position = positions[joystickOf[player]];
-      if (position !== held) {
-        held = position;
-        heldSince = Date.now();
-      }
-      if (Date.now() - heldSince >= HOLD_MS) {
-        if (position === 'CENTER') {
-          centered = true;
-        } else if (centered && position !== 'PRESS' && !meanings[player][position]) {
-          meanings[player][position] = asks[learned(player)];
-          centered = false;
-        }
-      }
-      if (learned(1) === asks.length) {
-        phase = 'wait';
-        show('message', 'Press a joystick to start');
-      } else {
-        const task = centered ? `push ${asks[learned(player)]}` : 'let go of the joystick';
-        show('message', `Player ${player + 1}: ${task}`);
-      }
-    }
-
-    function winner() {
-      const [first, second] = games.map((game) => game.score);
-      if (first === second) return 'It is a draw';
-      return first > second ? 'Player 1 wins' : 'Player 2 wins';
-    }
-
-    function move(player) {
-      clearTimeout(timers[player]);
-      turnedEarly[player] = false;
-      const oldScore = totalScore();
-      step(games[player], wanted[player]);
-      draw();
-      if (!games[player].over) timers[player] = setTimeout(move, STEP_MS, player);
-      if (games.every((game) => game.over)) {
-        phase = 'wait';
-        show('message', `${winner()}. Press a joystick to play again`);
-        report(`OVER:${totalScore()}`);
-      } else if (totalScore() !== oldScore) {
-        report(`PLAY:${totalScore()}`);
-      }
-    }
-
-    // A turn moves the snake at once, so the player does not wait for the next step.
-    // Only once per step, so a joystick held diagonally cannot make the snake race.
-    function turn(player, direction) {
-      if (direction === wanted[player]) return;
-      wanted[player] = direction;
-      const game = games[player];
-      const sideways = (name) => MOVES[name][0] !== 0;
-      const turns = sideways(direction) !== sideways(game.direction); // Not straight on or backwards
-      if (phase === 'play' && !game.over && turns && !turnedEarly[player]) {
-        move(player);
-        turnedEarly[player] = true;
-      }
-    }
-
-    async function readJoysticks() {
-      try {
-        const state = await (await fetch('/state')).json();
-        connected = state.connected;
-        show('joysticks', connected ? 'connected' : 'not connected');
-        if (connected) {
-          joystickOf.forEach((joystick, player) => {
-            const push = state.directions[joystick];
-            turn(player, push ? meanings[player][push] ?? push : 'RIGHT'); // A new game starts to the right.
-          });
-        }
-        const pressed = lastPresses ? state.presses.findIndex((count, i) => count > lastPresses[i]) : -1;
-        lastPresses = state.presses;
-        if (pressed !== -1) press(pressed);
-        if (phase === 'calibrate') calibrate(state.positions);
-      } catch {
-        show('joysticks', 'server is not running');
-      }
-      setTimeout(readJoysticks, 20);
-    }
-
-    // The keys only steer while the joysticks are not connected.
-    document.addEventListener('keydown', (event) => {
-      if (event.code === 'Enter') {
-        if (phase === 'calibrate') meanings = [{}, {}]; // Skipped, so use the pushes as they are.
-        if (phase !== 'countdown' && phase !== 'play') start();
-      } else if (KEYS[event.code]) {
-        if (!connected) turn(...KEYS[event.code]);
-      } else {
-        return;
-      }
-      event.preventDefault(); // Stops the arrow keys from scrolling the page.
-    });
-
-    draw();
-    readJoysticks();
-  </script>
+  <p id="phase" role="status">READY</p>
+  <p id="connection">Checking hardware connection</p>
+  <canvas id="track" width="800" height="600" aria-label="Shared racing track. Player values are listed in the table below."></canvas>
+  <div class="table-scroll">
+    <table>
+      <caption>Live simulation values. All times are seconds; speed is track units per second.</caption>
+      <thead><tr><th>Player</th><th>Rank</th><th>Laps</th><th>Next gate</th><th>Speed</th><th>Race time</th><th>Lap time</th><th>Best lap</th><th>Finish</th><th>Collision</th></tr></thead>
+      <tbody id="players"></tbody>
+    </table>
+  </div>
+  <p id="result" role="status">Results are saved only when you choose Save result. Racing works without Supabase.</p>
+  <p>The race pauses while this tab is hidden. Keep only one game tab active to control the hardware.</p>
 </body>
 </html>

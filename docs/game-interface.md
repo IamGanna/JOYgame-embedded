@@ -1,0 +1,270 @@
+# Racing integration contract
+
+The main `/` page runs the two-player racing game. Its simple renderer consumes
+the shared game modules and can be replaced by the frontend teammate. The old
+`/race-test` link redirects to `/`. No packages need to be installed.
+
+## Run locally
+
+Use Node.js 22 or newer. In `web/`, run:
+
+```sh
+node server.js
+node --test
+```
+
+Open `http://localhost:3000/`. Supabase and authentication are optional
+locally. Save result returns `503 STORAGE_UNAVAILABLE` without database settings;
+the race remains playable. Configure persistence using [database.md](database.md).
+
+Keep only one game tab active. Tabs share the hardware state and `/command`.
+This server supports one local two-player game, not separate rooms
+or network multiplayer. Browser clients do not share a race simulation.
+
+## Load the modules
+
+Use ordinary scripts in this order (or `defer` on all of them):
+
+```html
+<script src="/track.js"></script>
+<script src="/game.js"></script>
+<script src="/controller.js"></script>
+```
+
+They expose `RacingTrack`, `RacingGame`, and `RacingController`. They also support
+Node `require()` for testing. These are not ES-module `import` exports. No DOM,
+canvas, timers, or network operations run inside these three modules.
+
+```js
+const game = RacingGame.createGame();
+const controller = RacingController.createController();
+const track = RacingTrack.TRACK;
+
+game.startGame(); // READY -> COUNTDOWN
+const state = game.updateGame(1 / 60, [
+  { throttle: 1, brake: 0, steer: -0.4 },
+  { throttle: 0, brake: 1, steer: 0 },
+]);
+// Draw state.players using the exact track above.
+```
+
+## Game methods and rules
+
+| Method | Behavior |
+| --- | --- |
+| `createGame({ track } = {})` | Creates an independent game. Copies custom track data. Defaults to `TRACK`. |
+| `game.startGame()` | Starts the three-second countdown from READY. Otherwise does nothing. |
+| `game.updateGame(deltaTime, inputs)` | Advances by seconds and returns a snapshot. Inputs are indexed player 1, then player 2. |
+| `game.getGameState()` | Returns a new snapshot. Changing it does not change the game. |
+| `game.resetGame()` | Clears cars, timing, progress, and winner; returns a READY snapshot. |
+| `game.getRaceResult(raceId, names)` | Builds a submission from FINISHED state. Throws earlier. Names default to Player 1 and Player 2. |
+| `RacingGame.hardwareCommand(state)` | Returns READY, PLAY:totalLaps, or OVER:totalLaps. |
+
+Inputs contain `throttle` and `brake` as numbers 0 or 1; `steer` is a number from
+-1 (left) to +1 (right). Missing/invalid controls are neutral. Steering is clamped.
+Brake takes priority over throttle. Brake first stops forward movement, then
+reverses while held. Neutral input applies friction. Cars steer while moving;
+reverse movement reverses steering response. Positive heading rotates clockwise.
+
+Simulation uses fixed 1/120-second steps and accumulates partial frames. Large
+updates are capped at 0.25 seconds to avoid a jump after tab suspension. Never
+pass milliseconds. Negative or non-finite deltas throw. Race time is simulation
+time, excludes the countdown, and is not a trusted real-world stopwatch.
+
+Pass gate 1, 2, 3, then gate 0 in the forward direction for each valid lap. Crossing
+the finish early, driving backwards across a gate, or skipping a gate earns no
+lap. Gate crossings use the car center. They are interpolated within a simulation
+step for lap timing. The first third-lap finish ends the race immediately. The
+loser remains unfinished and has a null finish time. If both finish in the same
+step, the earlier crossing wins; an exact tie uses the lower player ID.
+
+Cars collide as circles. A wall hit restores the previous valid position and
+reduces speed to one quarter. Car-to-car hits separate cars and halve their speeds.
+The collision radius is exposed in state; render it when diagnosing collisions.
+Physics constants are exported as `RacingGame.PHYSICS` in track units per second.
+
+## State format
+
+Example just after the countdown (numbers rounded here for readability):
+
+```json
+{
+  "phase": "PLAYING",
+  "trackId": "lab-loop-v1",
+  "rulesVersion": 1,
+  "lapsToWin": 3,
+  "countdown": 0,
+  "elapsedTime": 0,
+  "winner": null,
+  "players": [
+    {
+      "id": 1, "x": 340, "y": 100, "angle": 0, "speed": 0, "radius": 12,
+      "completedLaps": 0, "currentLap": 1,
+      "lapTimes": [], "bestLapTime": null, "finishTime": null,
+      "lapStartedAt": 0, "currentLapTime": 0,
+      "nextCheckpoint": 1, "checkpointProgress": 0,
+      "position": 1, "collided": false
+    },
+    {
+      "id": 2, "x": 340, "y": 150, "angle": 0, "speed": 0, "radius": 12,
+      "completedLaps": 0, "currentLap": 1,
+      "lapTimes": [], "bestLapTime": null, "finishTime": null,
+      "lapStartedAt": 0, "currentLapTime": 0,
+      "nextCheckpoint": 1, "checkpointProgress": 0,
+      "position": 2, "collided": false
+    }
+  ]
+}
+```
+
+Phases are `READY`, `COUNTDOWN`, `PLAYING`, `FINISHED`. `winner` is null until
+finished, then player ID 1 or 2. Players remain in ID order, not ranking order.
+`position` is rank 1 or 2. Ranking uses completed laps, ordered checkpoint progress,
+then distance to the next gate center. It is a simple estimate between gates;
+winner determination always uses the finish crossing, never this estimate.
+
+All time fields use seconds. Best/finish times are null until available.
+`currentLap` stays at 3 after finishing. `checkpointProgress` is the number of
+non-finish gates passed this lap. It resets after a lap. `currentLapTime` also
+resets at a finish crossing, including the winning crossing. `collided` means a
+collision occurred during the last update; it is suitable for temporary feedback.
+
+## Shared track geometry
+
+`TRACK` is frozen data. Draw it directly; do not recreate its boundaries by eye.
+To replace it, provide a new object to `createGame({ track: customTrack })` and
+render that same object. Add or change geometry in `web/track.js` for the team.
+
+| Field | Format |
+| --- | --- |
+| `id` | Versioned string. Change it when geometry changes. |
+| `width`, `height` | Logical drawing dimensions; default 800 x 600. |
+| `outer` | Simple closed polygon as `[[x,y], ...]`, without repeating its first vertex. |
+| `inner` | One simple closed island polygon, entirely inside outer. |
+| `starts` | Exactly two `{x,y,angle}` objects, on the road and at least two car radii apart. |
+| `checkpoints` | Ordered array of `{a:[x,y], b:[x,y], normal:[nx,ny]}`. Index 0 is the finish. |
+
+The road is inside `outer` and outside `inner`. Circle clearance from every edge
+is checked by `RacingTrack.onRoad(track,x,y,radius)`. The polygons must have at
+least three vertices, no repeated adjacent points, no self-intersections, and a
+road wide enough for cars. Winding direction does not matter. The module supports
+one island; extra obstacles are outside this initial track format.
+
+Gate endpoints must be distinct, span the road, and lie on a line perpendicular
+to a nonzero `normal`. The normal points in the allowed direction. Every legal
+route around the island must cross every gate. Keep gates farther apart than one
+maximum-speed simulation step (about 1.84 units). Put starting positions before
+gate 0, heading toward gate 1 along the circuit. The default course runs clockwise.
+Track design is trusted configuration, not a general-purpose geometry editor.
+
+Origin is the top left. `x` increases right, `y` down. Heading 0 faces right;
+`Math.PI / 2` faces down. Use `cos(angle)` and `sin(angle)` for the heading vector.
+Scale the whole drawing uniformly to fit the screen. Do not scale simulation data.
+
+The result API currently accepts only `lab-loop-v1`, rules version 1. When changing
+the approved track, update the server's accepted version and leaderboard filtering
+together. Do not mix times from different track layouts or physics rules.
+
+## Controller interface
+
+```js
+const controller = RacingController.createController({
+  staleAfterMs: 1000,
+  joystickOf: [0, 1],
+  meanings: [{}, {}]
+});
+```
+
+`joystickOf[playerIndex]` selects physical joystick 0 or 1. Use `[1,0]` if assignment
+is swapped. `meanings[playerIndex]` can contain learned mappings such as
+`{LEFT:'UP', RIGHT:'DOWN', UP:'RIGHT', DOWN:'LEFT'}`. The current page uses the wiring's
+default directions and fixed assignment; a future frontend can implement a
+calibration step and pass the resulting mapping to this controller.
+
+| Method | Use |
+| --- | --- |
+| `keyDown(event.code)` | Records a key. Returns true if handled. Ignore keydown in text fields. |
+| `keyUp(event.code)` | Releases a key. |
+| `clearKeyboard()` | Clears held keys and pending keyboard starts. Call on window blur. |
+| `acceptHardware(state, performance.now())` | Validates `/state`, records current positions, and detects new press counts. Returns false on bad/disconnected/stale data. |
+| `disconnect()` | Clears hardware input and pending hardware starts. Call on failed polling. |
+| `getInputs(performance.now())` | Returns two controls; automatically expires stale hardware. |
+| `consumeStart()` | Returns a pending start/restart request once, then clears it. |
+
+Poll `/state` sequentially, about every 20–50 ms, with a request timeout. Pass the
+whole response, including `ageMs`. Never use `directions` for racing. A disconnected
+server must call `disconnect()`. Hardware expires after 1000 ms by default, even
+if polling stops or the server's five-second `connected` flag is still true.
+The first response/reconnection establishes press-counter baselines; old presses
+are not replayed. A fresh press after that baseline requests a start.
+
+Mapping: UP = throttle, DOWN = brake/reverse, LEFT/RIGHT = steering, CENTER/PRESS =
+neutral movement. PRESS requests start/restart through press counters. Keyboard:
+player 1 WASD, player 2 arrow keys, Enter start/restart. Held keyboard controls
+override hardware for that player only. Multiple keyboard keys work together;
+opposite steering keys cancel. The firmware sends only one direction per joystick,
+so players accelerate, then coast and steer. Future analog X/Y messages could
+permit acceleration and steering together, but need team agreement and firmware
+changes. This implementation does not change firmware or add such messages.
+
+## Frame loop and lifecycle
+
+```js
+let previous = null;
+function frame(now) {
+  const inputs = controller.getInputs(now); // Expire stale hardware first.
+  if (controller.consumeStart()) {
+    const phase = game.getGameState().phase;
+    if (phase === 'READY' || phase === 'FINISHED') {
+      game.resetGame();
+      // Allocate a new race ID and capture player names here.
+      game.startGame();
+    }
+  }
+  const dt = previous === null ? 0 : (now - previous) / 1000;
+  previous = now;
+  const state = game.updateGame(dt, inputs);
+  render(track, state); // Teammate implements rendering, not game rules.
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+Add key listeners, polling, blur handling, and visibility handling. On tab
+visibility change, clear input and set `previous = null`; the next frame should
+not advance hidden time. See `web/race.js` for a complete working example.
+
+Send `RacingGame.hardwareCommand(state)` to `/command` when it changes. Use serial
+requests and retry failures; a delayed old command must not overwrite a new one.
+An occasional repeat allows recovery after server restart. These network operations
+must not block the frame loop. READY resets are now accepted by `/command`.
+
+The server serves the page and `/race.js` in development and production. Production
+requires operator authentication; see [database.md](database.md).
+
+At FINISHED, capture `game.getRaceResult(raceId, names)` and POST it as JSON to
+`/results`. A UUID identifies one race, not a player. Use `crypto.randomUUID()` on
+localhost or HTTPS; the racing page has a `getRandomValues()` fallback for LAN HTTP.
+Keep the identical ID and payload when retrying. Generate a new ID only for a new
+race. Render player names with `textContent`, not `innerHTML`.
+
+## Development checks
+
+1. Start: confirm the three-second countdown, then independent movement with
+   WASD and arrows. Hold acceleration and steering together on the keyboard.
+2. Release acceleration: confirm coasting. Hold brake: stop, then reverse.
+3. Hit an outside wall, the island, and the other car. Inspect collision indicators
+   and the collision circles. Confirm cars stay on the road and separate.
+4. Cross FINISH before gate 1: no lap. Reverse over a gate: no progress. Drive
+   gates 1, 2, 3, FINISH: one lap and a lap time.
+5. Complete three laps: the winner stops the race; the other car has no finish
+   time. Save result, retry it, and confirm there is one stored race.
+6. Reset/restart: confirm progress, speed, timing, and winner clear.
+7. Disconnect hardware or stop the server: stale hardware goes neutral. Keyboard
+   simulation remains usable. Switch away from the window: held keys clear.
+8. Without database credentials, Save result reports an error and the game still
+   restarts. Configure Supabase separately to verify actual persistence.
+
+Automated tests exercise real simulation laps, collisions, input, browser script
+wiring, endpoint validation, production access, and mocked database requests.
+They do not establish physical hardware operation or live Supabase connectivity.

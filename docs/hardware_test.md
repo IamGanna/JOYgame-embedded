@@ -52,7 +52,10 @@ Write "pass" or "fail" in the Result column.
 
 # Full Test: Boards and Web Page
 
-This test checks the whole game: each joystick steers its own snake on the web page, and the LED and the buzzer react to the game.
+This test checks the whole racing game: each joystick controls its own car, and
+the LED and buzzer react to completed laps and the end of the race. These are
+manual checks to perform; physical hardware operation has not been verified by
+the automated tests.
 
 | Part | Code |
 |------|------|
@@ -60,7 +63,10 @@ This test checks the whole game: each joystick steers its own snake on the web p
 | ESP32 | `esp32/bridge/` |
 | Server | `web/server.js` |
 | Web page | `web/index.html` |
-| Rules of the game | `web/snake.js` |
+| Rules of the game | `web/game.js` |
+| Shared track | `web/track.js` |
+| Controller mapping | `web/controller.js` |
+| Rendering and browser input | `web/race.js` |
 
 ## What you need
 
@@ -85,22 +91,37 @@ This test checks the whole game: each joystick steers its own snake on the web p
 9. Open http://localhost:3000 in a browser on the PC.
 10. To see the messages, open a serial monitor on the STM32's COM port at 115200 baud.
 
-To check the server and the rules without any board, run `node --test` in the `web/` folder. You can also play with the keyboard while the joysticks are not connected: arrow keys for player 1, W, A, S, D for player 2, and Enter to start.
+To check the server and the rules without any board, run `node --test` in the `web/`
+folder. You can also play with the keyboard: WASD for player 1, arrow keys for
+player 2, and Enter to start or restart after finishing. No database credentials
+are needed to race locally.
 
 ## What to check
 
 | Where | Pass if | Result |
 |-------|---------|--------|
-| Web page | "Joysticks" says connected | |
-| Press one joystick after the page opens | This joystick is now player 1. The page asks player 1 to push up | |
-| Do each push the page asks for, and let go after each one | After 4 pushes of each player, the page says "Press a joystick to start" | |
-| Press either joystick again | The LED turns blue. The page counts down from 3, then both snakes start | |
-| Push each joystick | Only its own snake turns, in the same direction | |
-| Eat the red food | Green flash and one short beep | |
-| One player hits a wall or themselves | That player is out, and the other keeps playing | |
-| Both players are out | The page shows the winner. The LED turns red, with three beeps | |
+| Web page | The page shows JOY Racing and "Hardware connected" | |
+| Press either joystick after the page connects | The LED turns blue. The page counts down from 3, then both cars can move | |
+| Push joystick 1, then joystick 2 | Each controls only its assigned player (1, then 2) | |
+| Push UP, then let go and push LEFT or RIGHT | The car accelerates, then coasts while steering | |
+| Hold DOWN | The car brakes to a stop, then reverses | |
+| Return to CENTER | Input becomes neutral and the car gradually slows | |
+| Hit a wall or the other car | The car slows and stays on the road; the race continues | |
+| Cross FINISH before gates 1, 2, and 3 | No lap is awarded | |
+| Drive gates 1, 2, 3, then FINISH | Lap count increases, with a green flash and one short beep | |
+| Complete three valid laps | The page shows the winner. The LED turns red, with three beeps | |
+| Press either joystick after finishing | A new countdown starts and lap/timing state resets | |
+| Disconnect the bridge while accelerating | Hardware input becomes neutral after the stale-input timeout | |
 
-If the snake turns the wrong way, refresh the page and do the pushes again. If the page keeps saying "let go of the joystick" while nobody touches it, a wire of that joystick is loose.
+The page uses fixed assignments and the wiring's default directions. It does not
+run a calibration wizard. If a direction is wrong, check joystick orientation,
+wiring, and the positions reported by `/state`. The controller supports calibrated
+mappings for a future frontend; see [game-interface.md](game-interface.md).
+
+The current protocol sends one direction at a time, so a joystick cannot accelerate
+and steer simultaneously. For protected public hosting, coordinate HTTPS and the
+hardware gateway with the team; see [database.md](database.md). Local tests keep
+using the existing firmware and `/data` endpoint.
 
 ## If something fails
 

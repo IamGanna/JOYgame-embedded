@@ -2,6 +2,30 @@
 
 Term project for Embedded System Lab (2110366), semester 2026/1.
 
+## Racing game
+
+This is a two-player racing game with shared track geometry, joystick and keyboard
+controls, a result API, and an optional Supabase database. The first player to
+complete three valid laps wins. The current page uses a simple temporary track.
+
+Use Node.js 22 or newer. From `web/`, run `node server.js`, then open
+http://localhost:3000/ to race. Player 1 uses WASD,
+player 2 uses the arrow keys, and Enter starts or restarts. No dependencies,
+Supabase credentials, or authentication are required for local racing.
+
+Run all automated tests with `node --test` from `web/`. Supabase is mocked during
+tests. Production serves the same racing page behind operator authentication.
+The old `/race-test` link redirects to `/`.
+
+- [Game and frontend interface](docs/game-interface.md): rules, shared track,
+  controller inputs, module usage, and manual racing checks.
+- [Database and API setup](docs/database.md): SQL migration, optional environment
+  variables, result retries, production protection, and hardware HTTPS coordination.
+- [Hardware protocol](docs/protocol.md): existing messages and racing lap scores.
+
+Physical hardware operation and live database connectivity must be checked
+separately. No deployment is included.
+
 ## Group Members
 
 - Kantinun Sucharitkul
@@ -11,7 +35,8 @@ Term project for Embedded System Lab (2110366), semester 2026/1.
 
 ## Overview
 
-This project is a Web game. You play the game with a real joystick, and the game runs on a web page. 
+This project is a two-player racing game. Each player controls a car with a real
+joystick, and the game runs on a web page.
 
 The board also reacts to the game with a 3-color LED and a buzzer.
 
@@ -21,7 +46,7 @@ The board also reacts to the game with a 3-color LED and a buzzer.
 |--------------------|---------------------|------------------------------|
 | Microcontroller    | STM32 NUCLEO-F411RE | Main board that runs our code |
 | Wi-Fi board        | NodeMCU ESP32-S3    | Connects the STM32 to the website |
-| Joystick           | KY-023              | Steers the snake             |
+| Joystick           | KY-023              | Controls acceleration, braking, and steering |
 | Passive buzzer     | KY-006              | Sound output                 |
 | 3-color LED        | KY-016              | Light output                 |
 
@@ -60,8 +85,8 @@ flowchart LR
 ```
 
 1. The STM32 reads the joystick and sends its position to the ESP32. The STM32 has no Wi-Fi, so the ESP32 passes it to the server.
-2. The web page asks the server for the position and moves the snake.
-3. The server answers the STM32 with the state of the game. The STM32 shows it: blue for playing, a green flash and a beep for eating, red and three beeps for game over.
+2. The web page asks the server for both joystick positions and runs the racing simulation.
+3. The server answers the STM32 with the state of the race. The STM32 shows it: blue for playing, a green flash and a beep for a completed lap, red and three beeps when the race finishes.
 
 ## Project Structure
 
@@ -100,4 +125,7 @@ The hardware test checks that each module works and is wired correctly. The full
 
 You need Node.js. In the `web/` folder, run `node server.js`. Then open http://localhost:3000.
 
-Without the boards, you can play with the arrow keys. Press Enter to start. To play with the joystick, the ESP32 also needs your Wi-Fi details. See the full test in [docs/hardware_test.md](docs/hardware_test.md).
+Without the boards, player 1 uses WASD and player 2 uses the arrow keys. Press Enter
+to start or restart after finishing. With the boards, joystick 1 controls player 1
+and joystick 2 controls player 2. The ESP32 needs your Wi-Fi details. See the full
+test in [docs/hardware_test.md](docs/hardware_test.md).

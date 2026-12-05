@@ -1,39 +1,64 @@
 # Board-Website Message Format
 
-The STM32 sends each message to the ESP32 by UART (a 2-wire serial connection). The ESP32 sends it to the website over Wi-Fi, as an HTTP POST (a web request that carries data) to `/data`. The reply goes back the same way.
+The STM32 sends each message to the ESP32 by UART (a two-wire serial connection).
+The ESP32 forwards it over Wi-Fi as an HTTP POST to `/data`. The reply goes back
+the same way. Each board message is one line of plain text ending with `\n`.
 
-This file lists the messages the board and the website send each other. Each message is one line of text that ends with a newline (`\n`). Plain text is easy to read in a serial monitor (a tool that shows the text a board sends), so it is easy to debug.
+The racing game uses the existing firmware messages. No STM32 or ESP32 firmware
+changes or extra board messages are included.
 
 ## Board to website
 
-The board sends one message again and again. It sends the next one as soon as it gets a reply:
+The board sends the next message as soon as it gets a reply:
 
-`JOY:<joystick 1>:<joystick 2>`, for example `JOY:LEFT:CENTER`
+`JOY:<joystick 1>:<joystick 2>`, for example `JOY:LEFT:CENTER`.
 
-| Position | Meaning                |
-|----------|------------------------|
-| `UP`, `DOWN`, `LEFT`, `RIGHT` | Pushed that way |
-| `CENTER` | Not pushed             |
-| `PRESS`  | Pressed. Chooses player 1. After the calibration, starts a game |
+| Position | Racing control |
+| --- | --- |
+| `UP` | Accelerate |
+| `DOWN` | Brake, then reverse while held |
+| `LEFT`, `RIGHT` | Steer |
+| `CENTER` | Neutral input; the car coasts and slows |
+| `PRESS` | Request start, or restart after the race finishes |
 
-The website remembers the last direction of each joystick, so a snake keeps going when its joystick returns to the center.
+The page reads each joystick's **current position** for continuous control. The
+main page assigns joystick 1 to player 1 and joystick 2 to player 2. There is no
+assignment or calibration wizard. The controller can accept assignment and
+calibration mappings from a future frontend.
+
+Only one direction can be sent at a time. Players accelerate and then coast while
+steering. An analog X/Y protocol could allow simultaneous acceleration and
+steering, but requires a future team decision and firmware changes.
 
 ## Website to board
 
-The website cannot start a message by itself. It answers every message from the board with the state of the game. It repeats the state until it changes, so a lost reply does no harm.
+The website answers every valid board message with the latest race state. It
+repeats that state until it changes, so a lost reply does no harm.
 
-| Reply          | Meaning                               | What the board does  |
-|----------------|---------------------------------------|----------------------|
-| `READY`        | No game has been played yet           | LED off              |
-| `PLAY:<score>` | A game is running, or the countdown before it. The score is both players together                     | Blue LED. When the score goes up: green flash, one beep |
-| `OVER:<score>` | Both players are out                      | Red LED, three beeps |
-| `ERROR`        | The website does not know the message | Nothing              |
+| Race phase | Reply | What the board does |
+| --- | --- | --- |
+| READY | `READY` | LED off |
+| COUNTDOWN or PLAYING | `PLAY:<score>` | Blue LED. When the score increases: green flash and one short beep |
+| FINISHED | `OVER:<score>` | Red LED and three beeps |
+| Invalid message | `ERROR` | No state change |
 
-If the ESP32 cannot reach the website, it answers `NO WIFI` or `NO SERVER` itself. The board then keeps showing the last state.
+The score is the **total completed laps from both cars**, using the existing
+PLAY/OVER message format. It is at most 5: the winner has 3 laps and the unfinished
+player has at most 2. The first player to finish three valid laps ends the race.
+Cars must cross gates 1, 2, 3, then FINISH in order and in the forward direction.
+
+The LED and buzzer descriptions reflect the existing firmware behavior, not a
+claim of physical verification. Its buzzer delays can briefly delay input messages.
+If the ESP32 cannot reach the website, it answers `NO WIFI` or `NO SERVER` itself.
+The board then keeps showing its last state.
 
 ## Example session
 
-```
+These are selected messages from a race; intermediate messages are omitted.
+
+```text
+board   -> JOY:CENTER:CENTER
+website -> READY
 board   -> JOY:PRESS:CENTER
 website -> READY
 board   -> JOY:CENTER:CENTER
@@ -41,9 +66,40 @@ website -> PLAY:0
 board   -> JOY:UP:LEFT
 website -> PLAY:1
 board   -> JOY:CENTER:CENTER
-website -> OVER:1
+website -> OVER:3
 ```
+
+The PRESS response can still be READY because the page starts the countdown and
+posts the updated command after observing that press.
 
 ## Web page to server
 
-The page asks for `/state` again and again, with a 20 ms pause, to read the joysticks. The reply has the position, the last direction and the number of presses of each joystick. The first joystick that is pressed after the page opens belongs to player 1. Then the page asks each player to push up, down, left and right, and learns which position each push sends. The page sends `PLAY:<score>` and `OVER:<score>` to `/command`.
+The main racing page at `/` polls `/state` sequentially, with a 50 ms pause between
+requests. The response preserves the existing fields:
+
+- `positions`: the current position of each joystick.
+- `directions`: the last non-center direction, retained for response compatibility.
+  Racing does not use this field.
+- `presses`: cumulative press counters; holding PRESS increments a counter only once.
+- `connected`: whether valid hardware data arrived within the last five seconds.
+- `ageMs`: milliseconds since the last valid message, or null before any message.
+
+After five seconds with no valid message, positions become CENTER and directions
+clear. Press counters remain cumulative. Invalid messages do not refresh input.
+The racing controller has a shorter one-second stale-input timeout by default.
+It also clears input immediately if polling fails. The first response after page
+load or reconnection establishes press-counter baselines, so an old press is not
+replayed. Press again after the page connects to start a race.
+
+The page sends `READY`, `PLAY:<score>`, and `OVER:<score>` to `/command`.
+`RacingGame.hardwareCommand(state)` builds these commands from the simulation.
+Send requests sequentially and retry failures to avoid an old command arriving
+after a new one. READY is also sent when the race is reset.
+
+Keyboard controls are WASD for player 1, arrow keys for player 2, and Enter to
+start/restart. Keyboard input can accelerate and steer at the same time.
+
+For protected public hosting, `/data` requires an `X-Hardware-Token` header supplied
+by a trusted gateway. The existing ESP32 does not send it. Local development stays
+compatible without authentication. See [database.md](database.md) for HTTPS and
+hardware-team coordination. No secret URL tokens or new UART messages are used.

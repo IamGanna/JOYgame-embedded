@@ -86,8 +86,8 @@ test('rejects an unknown game state and keeps the old one', async () => {
 test('serves the page and the game rules', async () => {
   const page = await fetch(baseUrl);
   assert.ok(page.headers.get('content-type').startsWith('text/html'));
-  assert.ok((await page.text()).includes('<title>Snake</title>'));
-  const script = await fetch(`${baseUrl}/snake.js`);
+  assert.ok((await page.text()).includes('<title>JOY Racing</title>'));
+  const script = await fetch(`${baseUrl}/game.js`);
   assert.ok(script.headers.get('content-type').startsWith('text/javascript'));
 });
 
