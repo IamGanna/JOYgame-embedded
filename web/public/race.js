@@ -26,13 +26,19 @@
   function start() {
     const phase = game.getGameState().phase;
     if (phase !== 'READY' && phase !== 'FINISHED') return;
-    if (!names.every((input) => input.reportValidity() && input.value.trim())) return;
+    if (!names.every((input) => {
+      const name = input.value.trim();
+      const valid = name.length >= 1 && name.length <= 40 && !/[\p{Cc}\p{Cf}]/u.test(name);
+      input.setCustomValidity(valid ? '' : 'Use 1 to 40 characters without invisible formatting or control characters.');
+      return input.reportValidity() && valid;
+    })) return;
     game.resetGame();
     raceId = uuid();
     raceNames = names.map((input) => input.value.trim());
     game.startGame();
     byId('result').textContent = 'Race started. A result becomes available after three valid laps.';
   }
+  names.forEach((input) => input.addEventListener('input', () => input.setCustomValidity('')));
   byId('start').addEventListener('click', start);
   byId('reset').addEventListener('click', () => {
     game.resetGame(); controller.clearKeyboard();
@@ -65,6 +71,7 @@
   window.addEventListener('blur', () => controller.clearKeyboard());
   document.addEventListener('visibilitychange', () => {
     controller.clearKeyboard(); controller.disconnect(); lastFrame = null;
+    lastCommand = null; // Resync the board even if the race state did not change.
   });
 
   function polygon(points, fill) {
@@ -107,7 +114,7 @@
   }
 
   function frame(now) {
-    const inputs = controller.getInputs(now); // Expire stale presses before consuming them.
+    const inputs = controller.getInputs(performance.now()); // Use the same clock as the hardware poll.
     if (controller.consumeStart()) start();
     const delta = lastFrame === null ? 0 : (now - lastFrame) / 1000;
     lastFrame = now;
@@ -132,13 +139,18 @@
   }
   async function reportHardware() {
     try {
+      if (document.hidden) return;
       const command = RacingGame.hardwareCommand(game.getGameState());
+      const now = performance.now();
       // Keep requests serial; after a timeout, the next attempt uses the latest state.
-      if (command !== lastCommand || performance.now() - lastReportAt > 1000) {
+      if (command !== lastCommand || now - lastReportAt > 1000) {
+        // Record the attempt before awaiting so a visibility change can invalidate it.
+        lastCommand = command;
+        lastReportAt = now;
         try {
           const response = await fetch('/command', { method: 'POST', body: command, signal: AbortSignal.timeout(800) });
-          if (response.ok) { lastCommand = command; lastReportAt = performance.now(); }
-        } catch { /* Retry next time. Network errors do not stop the simulation. */ }
+          if (!response.ok) lastCommand = null;
+        } catch { lastCommand = null; }
       }
     } finally {
       setTimeout(() => {

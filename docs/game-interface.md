@@ -234,7 +234,8 @@ Scale the whole drawing uniformly to fit the screen. Do not scale simulation dat
 The result API currently accepts only `lab-loop-v1`, rules version 1. Changing
 playable geometry, starts, or gates requires a new `TRACK.id` in `web/game/track.js`.
 Changing physics or race rules requires a new `RULES_VERSION` in `web/game/game.js`,
-also exposed as `RacingGame.RULES_VERSION`. Rendering-only changes such as colors
+also exposed as `RacingGame.RULES_VERSION`. Apply the `002` database migration
+before deploying a rules version above 1. Rendering-only changes such as colors
 or uniform display scaling do not require a new version.
 
 Result validation and leaderboard filtering both use those same shared constants.
@@ -310,7 +311,7 @@ changes. This implementation does not change firmware or add such messages.
 ```js
 let previous = null;
 function frame(now) {
-  const inputs = controller.getInputs(now); // Expire stale hardware first.
+  const inputs = controller.getInputs(performance.now()); // Match the polling clock.
   if (controller.consumeStart()) {
     const phase = game.getGameState().phase;
     if (phase === 'READY' || phase === 'FINISHED') {
@@ -321,7 +322,7 @@ function frame(now) {
   }
   const dt = previous === null ? 0 : (now - previous) / 1000;
   previous = now;
-  const state = game.updateGame(dt, inputs);
+  const state = game.updateGame(document.hidden ? 0 : dt, inputs);
   render(track, state); // Teammate implements rendering, not game rules.
   requestAnimationFrame(frame);
 }
@@ -332,13 +333,18 @@ Add key listeners, polling, blur handling, and visibility handling. On tab
 visibility change, clear input and set `previous = null`; the next frame should
 not advance hidden time. See `web/public/race.js` for a complete working example.
 
-Send `RacingGame.hardwareCommand(state)` to `/command` when it changes. Use serial
-requests and retry failures; a delayed old command must not overwrite a new one.
-An occasional repeat allows recovery after server restart. These network operations
-must not block the frame loop. READY resets are now accepted by `/command`.
+Send `RacingGame.hardwareCommand(state)` to `/command` when it changes in the
+visible tab. Pause reports while hidden and resend the current command on return.
+Send one request at a time and retry failures. An occasional repeat allows
+recovery after server restart. Keep reporting separate from the frame loop.
+`/command` accepts `READY` to reset the board display.
 
 The server serves the page and `/race.js` in development and production. Production
 requires operator authentication; see [database.md](database.md).
+
+Before starting, check that each trimmed player name has 1 to 40 characters and
+contains no invisible formatting or control characters. Show errors at the name
+field so the player can correct them before racing.
 
 At FINISHED, capture `game.getRaceResult(raceId, names)` and POST it as JSON to
 `/results`. A UUID identifies one race, not a player. Use `crypto.randomUUID()` on

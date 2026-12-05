@@ -15,13 +15,15 @@ function harness({ reportFailures = 0 } = {}) {
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       value: id === 'name1' ? 'Alice' : id === 'name2' ? 'Bob' : '', children: [], listeners: {},
-      disabled: false, textContent: '', matches: () => false, reportValidity: () => true,
+      disabled: false, textContent: '', validationMessage: '', matches: () => false,
+      setCustomValidity(message) { this.validationMessage = message; },
+      reportValidity() { return this.validationMessage === ''; },
       addEventListener(name, callback) { this.listeners[name] = callback; },
       appendChild(child) { this.children.push(child); return child; }, getContext: () => pen,
     });
     return elements.get(id);
   }
-  let now = 0, frame, liveGame, payload;
+  let now = 0, frame, liveGame, payload, hardwareState = { connected: false };
   const commands = [], savedIds = [], responses = [503, 201, 200], backgroundErrors = [];
   const context = vm.createContext({ console: { ...console, error: (...args) => backgroundErrors.push(args) }, crypto: webcrypto, AbortSignal,
     performance: { now: () => now },
@@ -31,7 +33,7 @@ function harness({ reportFailures = 0 } = {}) {
       addEventListener: (name, callback) => handlers.set(name, callback) },
     window: { addEventListener: (name, callback) => handlers.set(name, callback) },
     fetch: async (url, options) => {
-      if (url === '/state') return new Response('{"connected":false}');
+      if (url === '/state') return Response.json(hardwareState);
       if (url === '/command') { commands.push(options.body); return new Response('OK\n'); }
       assert.equal(url, '/results');
       payload = validateResult(JSON.parse(options.body));
@@ -57,7 +59,10 @@ function harness({ reportFailures = 0 } = {}) {
   return { element, commands, savedIds, handlers, backgroundErrors,
     failNextReport() { reportFailures++; },
     get payload() { return payload; }, get game() { return liveGame; },
-    tick() { now += 1000 / 60; frame(now); },
+    tick(frameDelay = 0) { now += 1000 / 60; frame(now - frameDelay); },
+    advance(ms) { now += ms; },
+    setHardware(state) { hardwareState = state; },
+    setHidden(hidden) { context.document.hidden = hidden; handlers.get('visibilitychange')(); },
     key(code, down = true, target = element('track')) {
       handlers.get(down ? 'keydown' : 'keyup')({ code, target, preventDefault: noop });
     },
@@ -90,6 +95,54 @@ test('reporting failures in later timer callbacks are handled and polling contin
   h.element('start').listeners.click(); h.tick();
   await h.runTimers();
   assert.ok(h.commands.includes('PLAY:0'));
+});
+
+test('a fresh joystick press starts the race when the frame timestamp predates the poll', async () => {
+  const h = harness();
+  await new Promise((resolve) => setImmediate(resolve));
+  h.setHardware({ connected: true, ageMs: 0, positions: ['CENTER', 'CENTER'], presses: [0, 0] });
+  await h.runTimers();
+  h.tick();
+  h.advance(10);
+  h.setHardware({ connected: true, ageMs: 0, positions: ['PRESS', 'CENTER'], presses: [1, 0] });
+  await h.runTimers();
+  h.tick(20);
+  assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
+});
+
+test('hardware reports pause while hidden and resend the current state when visible', async () => {
+  const h = harness();
+  await new Promise((resolve) => setImmediate(resolve));
+  h.element('start').listeners.click();
+  await h.runTimers();
+  assert.deepEqual(h.commands, ['READY', 'PLAY:0']);
+
+  h.setHidden(true);
+  h.advance(1100);
+  await h.runTimers();
+  assert.deepEqual(h.commands, ['READY', 'PLAY:0']);
+
+  h.setHidden(false);
+  await h.runTimers();
+  h.setHidden(true);
+  h.setHidden(false);
+  await h.runTimers();
+  assert.deepEqual(h.commands, ['READY', 'PLAY:0', 'PLAY:0', 'PLAY:0']);
+});
+
+test('a name rejected by the results API must be corrected before the countdown', () => {
+  const h = harness();
+  const name = h.element('name2');
+  name.value = 'B\u200Bob';
+  h.element('start').listeners.click();
+  assert.equal(h.game.getGameState().phase, 'READY');
+  assert.ok(name.validationMessage);
+
+  name.value = 'บ๊อบ';
+  name.listeners.input();
+  assert.equal(name.validationMessage, '');
+  h.element('start').listeners.click();
+  assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
 });
 
 test('browser globals, start button, two-player keyboard, blur and reset work together', async () => {

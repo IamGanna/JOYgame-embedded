@@ -6,14 +6,12 @@ Node.js 22+ is sufficient. No new dependencies are used. From `web/`, `node serv
 starts the racing game at `/` without any credentials. The old `/race-test` link
 redirects to `/`. Only one game tab should control the hardware at a time.
 
-Use the team's existing Supabase project for storage. Only for a new empty
-database, run `supabase/migrations/001_racing.sql` once in its SQL editor. This
-file is the initial schema and migration; there is no separate duplicate schema
-file to keep in sync. It creates two tables, one view, and one database function.
-Startup does not create or migrate a database automatically. If an object such as
-`races` already exists, inspect its columns and the remaining objects before
-applying anything. Do not delete existing data or blindly rerun the initial
-migration. This stabilization pass does not change the schema or apply live SQL.
+Use the team's existing Supabase project for storage. For a new empty database,
+run `supabase/migrations/001_racing.sql`, then
+`supabase/migrations/002_allow_positive_rules_versions.sql` in its SQL editor.
+If `001_racing.sql` is already applied, run the pending `002` migration once. It
+allows positive rules versions and preserves existing race records. Apply it
+before deploying a rules version above 1. The app does not run migrations at startup.
 
 Copy `web/.env.example` to `web/.env`, which is already ignored by Git. Set
 `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to a server secret
