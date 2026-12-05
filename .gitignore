@@ -8,5 +8,8 @@ hardware/Project/Release/
 # Secret keys
 web/.env
 
+# Local Node coverage reports
+web/coverage/
+
 # Wi-Fi password (copy esp32/bridge/secrets.example.h to secrets.h)
 esp32/bridge/secrets.h

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateResult } = require('./results.js');
+const { validateResult } = require('../backend/results.js');
 
 function sample() {
   return { raceId: '12345678-1234-4234-8234-123456789abc', trackId: 'lab-loop-v1', rulesVersion: 1,

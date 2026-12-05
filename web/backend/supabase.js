@@ -1,5 +1,7 @@
 // Server only. Native fetch avoids adding a database SDK dependency.
 const { createHash } = require('node:crypto');
+const { TRACK } = require('../game/track.js');
+const { RULES_VERSION } = require('../game/game.js');
 
 class StorageError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -42,7 +44,10 @@ function createSupabase({ env = process.env, fetchImpl = fetch, timeoutMs = 5000
   }
   async function getLeaderboard(limit = 10) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid leaderboard limit');
-    const data = await request(`race_leaderboard?select=*&order=finish_time.asc,best_lap_time.asc,completed_at.asc,race_id.asc&limit=${limit}`);
+    const query = new URLSearchParams({ select: '*', track_id: `eq.${TRACK.id}`,
+      rules_version: `eq.${RULES_VERSION}`,
+      order: 'finish_time.asc,best_lap_time.asc,completed_at.asc,race_id.asc', limit: String(limit) });
+    const data = await request(`race_leaderboard?${query}`);
     if (!Array.isArray(data)) throw new StorageError('STORAGE_UNAVAILABLE');
     return data;
   }

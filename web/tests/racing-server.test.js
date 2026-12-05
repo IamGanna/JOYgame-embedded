@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createServer } = require('./server.js');
-const { StorageError } = require('./supabase.js');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { createServer } = require('../server.js');
+const { StorageError } = require('../backend/supabase.js');
 
 function result() {
   return { raceId: '12345678-1234-4234-8234-123456789abc', trackId: 'lab-loop-v1', rulesVersion: 1,
@@ -21,6 +24,14 @@ function postResult(body = result(), headers = {}) {
   return { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } };
 }
 
+async function assetFixture(t) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'joy-assets-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const publicDir = path.join(directory, 'public');
+  await fs.mkdir(path.join(publicDir, 'nested'), { recursive: true });
+  return { directory, publicDir };
+}
+
 test('new browser modules are served, while server modules and secrets are private', async (t) => {
   const request = await start(t);
   for (const file of ['game.js', 'track.js', 'controller.js', 'race.js']) {
@@ -31,14 +42,81 @@ test('new browser modules are served, while server modules and secrets are priva
   const page = await request('/');
   const html = await page.text();
   assert.ok(html.includes('<title>JOY Racing</title>'));
-  assert.ok(html.includes('src="/race.js"'));
+  for (const file of ['track.js', 'game.js', 'controller.js', 'race.js']) {
+    assert.ok(html.includes(`src="/${file}"`));
+  }
   const oldLink = await request('/race-test', { redirect: 'manual' });
   assert.equal(oldLink.status, 308);
   assert.equal(oldLink.headers.get('location'), '/');
   for (const route of ['/snake.js', '/race-dev.js', '/race-test.html']) assert.equal((await request(route)).status, 404);
-  for (const file of ['supabase.js', 'results.js', '.env', '.env.example', 'server.js', 'game.test.js', '../AGENTS.md']) {
+  for (const file of ['supabase.js', 'results.js', '.env', '.env.example', 'server.js', 'game.test.js', '../AGENTS.md',
+    'backend/results.js', 'backend/supabase.js', 'tests/browser.test.js', 'tests/controller.test.js',
+    'tests/game.test.js', 'tests/racing-server.test.js', 'tests/results.test.js', 'tests/server.test.js',
+    'tests/supabase.test.js', 'game/game.js', 'game/track.js', 'game/controller.js', 'public/index.html',
+    'assets/..%2fbackend/supabase.js', 'assets/..%2ftests/server.test.js', 'assets/..%2f.env']) {
     assert.equal((await request(`/${file}`)).status, 404);
   }
+});
+
+test('public assets support nested paths, browser modules, and intended MIME types', async (t) => {
+  const { publicDir } = await assetFixture(t);
+  const request = await start(t, { publicDir });
+  for (const [name, type] of [['style.css', 'text/css'], ['view.js', 'text/javascript'],
+    ['scene.mjs', 'text/javascript'], ['track.json', 'application/json'], ['car.png', 'image/png'],
+    ['flag.svg', 'image/svg+xml'], ['font.woff2', 'font/woff2'], ['lap.ogg', 'audio/ogg']]) {
+    const content = `public fixture for ${name}`;
+    await fs.writeFile(path.join(publicDir, 'nested', name), content);
+    const response = await request(`/assets/nested/${name}?v=1`);
+    assert.equal(response.status, 200);
+    assert.ok(response.headers.get('content-type').startsWith(type));
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(await response.text(), content);
+    assert.equal((await request(`/nested/${name}`)).status, 404);
+  }
+});
+
+test('assets reject private extensions, dotfiles, directories, traversal, and malformed paths', async (t) => {
+  const { directory, publicDir } = await assetFixture(t);
+  await fs.writeFile(path.join(directory, 'server.js'), 'private server fixture');
+  await fs.writeFile(path.join(directory, '.env'), 'PRIVATE=fixture');
+  for (const name of ['.env', '.env.js', 'credentials.pem', 'config.env', 'backup.sql', 'page.html']) {
+    await fs.writeFile(path.join(publicDir, name), 'private fixture');
+  }
+  await fs.mkdir(path.join(publicDir, 'directory.js'));
+  const request = await start(t, { publicDir });
+  for (const route of ['/assets/', '/assets/nested/', '/assets/directory.js', '/assets/missing.js',
+    '/assets/.env', '/assets/.env.js', '/assets/credentials.pem', '/assets/config.env', '/assets/backup.sql',
+    '/assets/page.html', '/assets/%2eenv.js', '/assets/..%2fserver.js', '/assets/%2e%2e%5cserver.js',
+    '/assets/nested%2f..%2f..%2fserver.js', '/assets/%252e%252e/server.js', '/assets/C%3a/server.js',
+    '/assets/nested%5c..%5c..%5cserver.js', '/assets/server.js%00.css', '/assets/%ZZ.css',
+    '/assets//server.js', '/assets/server.js%3a.css', '/assets/../server.js', '/public/.env']) {
+    const response = await request(route);
+    assert.equal(response.status, 404, route);
+    assert.equal(await response.text(), 'NOT FOUND\n', route);
+  }
+  assert.equal((await request('/assets/nested/view.js', { method: 'POST' })).status, 404);
+});
+
+test('public directory links cannot expose files outside the asset root', async (t) => {
+  const { directory, publicDir } = await assetFixture(t);
+  const privateDir = path.join(directory, 'private');
+  await fs.mkdir(privateDir);
+  await fs.writeFile(path.join(privateDir, 'server.js'), 'private linked fixture');
+  // Directory junctions on Windows do not require symlink privileges.
+  await fs.symlink(privateDir, path.join(publicDir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  const request = await start(t, { publicDir });
+  assert.equal((await request('/assets/linked/server.js')).status, 404);
+});
+
+test('links inside public cannot bypass hidden directory protection', async (t) => {
+  const { publicDir } = await assetFixture(t);
+  const hiddenDir = path.join(publicDir, '.private');
+  await fs.mkdir(hiddenDir);
+  await fs.writeFile(path.join(hiddenDir, 'credentials.js'), 'private hidden fixture');
+  await fs.symlink(hiddenDir, path.join(publicDir, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+  const request = await start(t, { publicDir });
+  assert.equal((await request('/assets/.private/credentials.js')).status, 404);
+  assert.equal((await request('/assets/alias/credentials.js')).status, 404);
 });
 
 test('hardware expiry neutralizes input; reconnect restores press edge detection', async (t) => {
@@ -131,9 +209,15 @@ test('production requires explicit credentials and an HTTPS origin', () => {
   }
 });
 test('production serves racing behind authentication and redirects the old test link', async (t) => {
-  const request = await start(t, { env: production });
+  const { publicDir } = await assetFixture(t);
+  await fs.writeFile(path.join(publicDir, 'style.css'), 'body { color: white; }');
+  const request = await start(t, { env: production, publicDir });
   assert.equal((await request('/health')).status, 200);
-  for (const route of ['/', '/state', '/game.js', '/race.js', '/race-test', '/leaderboard']) assert.equal((await request(route)).status, 401);
+  for (const route of ['/', '/state', '/game.js', '/race.js', '/race-test', '/leaderboard', '/assets/style.css']) assert.equal((await request(route)).status, 401);
+  assert.equal((await request('/assets/style.css', { headers: auth })).status, 200);
+  for (const route of ['/backend/supabase.js', '/backend/results.js', '/tests/server.test.js', '/.env', '/.env.example']) {
+    assert.equal((await request(route, { headers: auth })).status, 404);
+  }
   assert.equal((await request('/results', postResult())).status, 401);
   assert.equal((await request('/command', { method: 'POST', body: 'PLAY:0' })).status, 401);
   const page = await request('/', { headers: auth });

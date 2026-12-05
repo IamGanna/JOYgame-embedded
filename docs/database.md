@@ -19,8 +19,17 @@ Copy `web/.env.example` to `web/.env`, which is already ignored by Git. Set
 `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to a server secret
 key. The module also accepts a legacy service-role JWT in that same variable.
 Never use a browser/public key for this module. Never put the secret in frontend
-code, HTML, URLs, logs, or source control. The static-file server only serves an
-explicit list of browser assets; server modules and environment files are private.
+code, HTML, URLs, logs, or source control. The static-file server serves the
+existing browser entry points and intended assets under `web/public/` at `/assets/`.
+It does not serve the whole `web/` directory. Keep server modules, environment
+files, and credentials outside the public directory. See the
+[asset contract](game-interface.md#public-frontend-assets).
+
+Private storage and result validation modules are in `web/backend/`. Shared game
+modules are in `web/game/`; tests are in `web/tests/`. Only the named browser
+module routes expose game code. There is no general static route for `backend/`,
+`tests/`, or the web root. The page is `web/public/index.html`, served at `/`,
+and `web/public/race.js` remains available at `/race.js`.
 
 Run from `web/`:
 
@@ -61,8 +70,13 @@ duplicate check, not a signature or evidence that a result is honest.
 The `race_leaderboard` view includes completed three-lap finishes. The API orders
 them by finish time, best lap, saved timestamp, then race ID. Only the winner
 finishes under the current immediate-end rule. Unfinished players are stored but
-excluded from the leaderboard. Track/rules IDs are included so future versions can
-be kept separate. The current API accepts only the shipped track/rules version.
+excluded from the leaderboard. Before sorting and limiting, the server filters
+the existing `track_id` and `rules_version` columns to `TRACK.id` from
+`web/game/track.js` and `RULES_VERSION` from `web/game/game.js`. Result validation
+uses the same constants. Historical records remain unchanged, and the response format is
+unchanged. No view, table, or migration change is needed for this filtering.
+Changing playable geometry requires a new track ID; changing physics/rules
+requires a new rules version. See [track versioning](game-interface.md#shared-track-geometry).
 
 ## HTTP endpoints
 
@@ -132,6 +146,21 @@ page and `/race.js` require authentication in production. The old `/race-test`
 link redirects to `/` after authentication. The removed development assets are
 no longer served.
 
+Deployment teammate configuration checklist (no deployment settings were changed):
+
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV=production` | Enables the existing production access checks. |
+| `OPERATOR_USER`, `OPERATOR_PASSWORD` | Shared operator login. Store privately; do not share a real `.env` with the frontend. |
+| `APP_ORIGIN` | Exact deployed HTTPS origin, for example `https://race.example`, without a path or trailing slash. |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Optional server-side persistence. Without them gameplay works and storage APIs return 503. |
+| `HARDWARE_TOKEN` | Optional private header secret shared only with the approved hardware sender/gateway. Missing means production `/data` stays disabled. |
+| `PORT` | Listener port supplied by the hosting platform; local default is 3000. |
+
+Share `web/.env.example` and these variable names. Give actual server secrets only
+to the teammate responsible for operating the server, through a private channel.
+The frontend calls same-origin Node endpoints and needs no Supabase secret.
+
 Production `/data` is disabled unless `HARDWARE_TOKEN` is set and a matching
 `X-Hardware-Token` header is sent. Operator credentials do not authorize `/data`.
 Secrets in URL query strings are not accepted as authentication.
@@ -142,10 +171,25 @@ continues working unchanged with the local development server but cannot connect
 directly to the protected public service. Merely changing `SERVER_URL` to HTTPS
 has not been established to work and must not be presented as a verified solution.
 
-For unchanged firmware, the simplest compatible proposal is a trusted local
-gateway. The hardware/deployment teammates must agree on its host, the ESP32's
-configured server address, and who manages the HTTPS connection and token.
-The Render app remains the existing single Node service.
+For this term project's first hardware demonstration, use the existing Node
+server in development mode on a trusted lab LAN. Point the ESP32's existing
+`SERVER_URL` configuration at that computer's LAN `/data` address, not `localhost`
+on the ESP32. This uses the current plain-HTTP protocol and needs no new service.
+The hardware teammate owns Wi-Fi/server-address configuration and board testing.
+
+If the unchanged protocol must reach the protected Render service, the proposal
+is a trusted local gateway. It is documentation only; no gateway was implemented.
+The Render app remains the existing single Node service. Before implementing it,
+the hardware/deployment teammates must agree on:
+
+1. A LAN host/address reachable by the ESP32 and permission for the gateway work.
+2. The ESP32 `SERVER_URL` setting pointing to that host's `/data` endpoint.
+3. Forwarding only POST `/data`, preserving the `JOY:first:second` body and exact
+   READY/PLAY/OVER response and newline. Do not forward operator pages or APIs.
+4. Certificate-verified HTTPS to the public app, with `X-Hardware-Token` supplied
+   from the gateway's private environment and matched to the server's setting.
+5. Network timeouts and reconnect testing. Never return a fake successful board
+   reply on upstream failure. Keep tokens out of URLs and logs.
 
 Coordinate one of these paths with the hardware/deployment team:
 
@@ -173,7 +217,9 @@ These checks have different scopes:
 
 | Check | Evidence and limits |
 | --- | --- |
-| Automated Node tests | HTTP endpoints, input handling, simulated browser scripts, result validation, mocked Supabase requests/errors/retries, and configured production access checks. They do not call a live database or a real board. |
+| Automated Node tests, 2026-12-05 | `node --test` from `web/`: 86 passed, 0 failed, 0 skipped. Includes asset traversal/link protection, active-version query filtering, and independent joystick mappings, alongside the existing tests. Supabase is mocked; no live database or real board is exercised. |
+| Local JavaScript coverage, 2026-12-05 | Node 22.18.0 native coverage: 98.71% lines, 94.30% branches, 94.78% functions across all seven production JavaScript files, including `race.js`. Test sources are excluded from statistics. LCOV is generated locally in ignored `web/coverage/lcov.info`; no Sonar settings or CI workflows changed. |
+| Directory reorganization check, 2026-12-05 | The same 86 tests and coverage results pass with tests in `web/tests/`. A local `node server.js` process serves `/`, all four existing browser script URLs, and `/assets/race.js`; backend, test, and environment paths return 404. Game/frontend source contents are unchanged; backend modules change only their game import paths. A fresh real-browser smoke check remains pending. |
 | Earlier manual live smoke check, 2026-12-05 | The user finished a race, the page reported a successful save, and a read of `/leaderboard` found the same race ID with the expected winner and times. This verifies that save/read path for that race. It was separate from the automated suite. |
 | Database source review | The migration wraps a race and both player inserts in one database function transaction, and uses a primary key plus submission hash for retries. This is a review of the intended schema, not a live rollback/concurrency test. |
 | Physical hardware | Not performed. Firmware behavior is described from source; LED/buzzer output, joystick feel, and network timing still need the boards. |
@@ -184,3 +230,17 @@ database access denial for public keys. Verify these separately on an agreed tes
 database before relying on them. No new project or schema change is required by
 this code review. Use the hardware checklist for board tests, and coordinate the
 gateway/HTTPS path before attempting public hardware integration.
+
+## Remaining teammate work
+
+| Owner | Remaining verification or integration |
+| --- | --- |
+| Frontend | Integrate final rendering/assets and leaderboard display using the documented interfaces; select mappings for both players; implement calibration UI only if wanted; check layout, input focus, blur/hidden-tab behavior, and asset loading in a real browser. |
+| Hardware | Test both joysticks and independent assignments, neutral/stale/reconnect behavior, PRESS edges, lap-score LED/buzzer output, and finish/reset timing using [hardware_test.md](hardware_test.md). No board test is claimed here. |
+| Deployment and hardware together | Choose local demonstration or approve a future gateway/firmware path; agree on server address, HTTPS certificates, token ownership, and network access. |
+| Deployment | Configure the single Node service, private environment variables, HTTPS, and health check; manually verify login, protected assets, cross-origin write rejection, and disabled or token-protected `/data` after deployment. Render has not been deployed by this pass. |
+| Database owner | On an agreed test database, verify mixed-version leaderboard filtering and the outstanding concurrency, rollback, and public-access checks above. Existing live records were not changed by this pass. |
+
+Game/backend work covered here is safe public asset serving, active-version
+leaderboard queries, shared validation constants, regression tests, and local
+coverage reporting. Game rules and existing public interfaces are preserved.

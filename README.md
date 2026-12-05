@@ -13,15 +13,22 @@ http://localhost:3000/ to race. Player 1 uses WASD,
 player 2 uses the arrow keys, and Enter starts or restarts. No dependencies,
 Supabase credentials, or authentication are required for local racing.
 
-Run all automated tests with `node --test` from `web/`. Supabase is mocked during
-tests. Production serves the same racing page behind operator authentication.
+Run all automated tests in `web/tests/` with `node --test` from `web/`. Supabase
+is mocked during tests. Production serves the same racing page behind operator authentication.
 The old `/race-test` link redirects to `/`.
 
 - [Game and frontend interface](docs/game-interface.md): rules, shared track,
-  controller inputs, module usage, and manual racing checks.
+  controller inputs, module usage, public asset organization, local coverage, and
+  manual racing checks. New assets go in `web/public/` and load at `/assets/`.
 - [Database and API setup](docs/database.md): SQL migration, optional environment
   variables, result retries, production protection, and hardware HTTPS coordination.
 - [Hardware protocol](docs/protocol.md): existing messages and racing lap scores.
+
+The leaderboard returns only the active track and rules version; historical
+records remain stored. Change the track ID when playable geometry changes.
+Both players support independent joystick direction mappings. Final rendering,
+calibration UI, physical board checks, and deployment belong to the assigned
+teammates; see the handoff guides above for their configuration and checklists.
 
 Automated tests use mocked Supabase and a simulated browser environment. A manual
 race was saved to live Supabase and found by its race ID in the leaderboard on
@@ -111,6 +118,26 @@ embedded/
 │   └── Project.ioc       pin and peripheral settings
 └── web/                  website: the server and the game
 ```
+
+The web directory separates shared game logic, private backend code, frontend,
+and tests:
+
+```text
+web/
+  server.js                 single Node service entry point
+  .env                      optional local secrets; ignored by Git
+  .env.example              configuration template
+  game/                     game.js, track.js, controller.js
+  backend/                  results.js, supabase.js
+  public/                   index.html, race.js, and frontend assets
+  tests/                    all *.test.js files
+```
+
+Disk locations do not change browser URLs: `/` still serves the racing page,
+and `/race.js`, `/game.js`, `/track.js`, and `/controller.js` still work.
+Additional public assets load at `/assets/`. Backend code, tests, and environment
+files have no static route. Start the same single Render Web Service with
+`node server.js` and `web/` as its root directory.
 
 Edit `Project.ioc` with STM32CubeMX, the pin setup tool built into STM32CubeIDE. After saving, it regenerates part of the code in `Core/`.
 

@@ -7,18 +7,23 @@ the shared game modules and can be replaced by the frontend teammate. The old
 ## Frontend ownership
 
 The current page is a functional prototype. The frontend teammate can change
-`web/index.html` (markup and styles) and the rendering/input bindings in
-`web/race.js`. Keep the game loop, input cleanup, and API error handling when
+`web/public/index.html` (markup and styles) and the rendering/input bindings in
+`web/public/race.js`. Keep the game loop, input cleanup, and API error handling when
 replacing the prototype. The existing script expects its named controls and
 canvas to exist; update those bindings together if the markup changes.
 
-`web/game.js`, `web/track.js`, and `web/controller.js` remain shared logic owned by
-the game/backend developer. Draw snapshots instead of recalculating movement,
+`web/game/game.js`, `web/game/track.js`, and `web/game/controller.js` remain shared
+logic owned by the game/backend developer. Draw snapshots instead of recalculating movement,
 collisions, checkpoints, or winners in the renderer. Agree on track changes before
 changing the shared geometry or the result API's accepted track version.
 
-`web/server.js`, `web/results.js`, `web/supabase.js`, and the SQL migration belong
-to the backend/database work. STM32 and ESP32 firmware belong to the hardware team.
+`web/server.js`, `web/backend/results.js`, `web/backend/supabase.js`, and the SQL
+migration belong to the backend/database work. STM32 and ESP32 firmware belong
+to the hardware team.
+
+All automated tests live in `web/tests/`. Keep test fixtures and private backend
+code outside `web/public/`. `web/server.js`, `.env`, and `.env.example` stay at the
+web root; moving modules does not change the server startup command.
 
 ## Run locally
 
@@ -51,6 +56,12 @@ They expose `RacingTrack`, `RacingGame`, and `RacingController`. They also suppo
 Node `require()` for testing. These are not ES-module `import` exports. No DOM,
 canvas, timers, or network operations run inside these three modules.
 
+These public URLs map explicitly to `web/game/track.js`, `web/game/game.js`, and
+`web/game/controller.js`. Use the URLs above in the browser, not disk paths such
+as `/game/game.js`. Tests in `web/tests/` import them with paths such as
+`require('../game/game.js')`. The renderer at `web/public/race.js` still loads as
+`/race.js` after the three shared scripts.
+
 ```js
 const game = RacingGame.createGame();
 const controller = RacingController.createController();
@@ -63,6 +74,44 @@ const state = game.updateGame(1 / 60, [
 ]);
 // Draw state.players using the exact track above.
 ```
+
+## Public frontend assets
+
+Put new public files in `web/public/`. The server exposes that directory at
+`/assets/` for the supported asset types below. Its `index.html` is served only
+at `/`; `/race.js` maps to its `race.js`. The server does not expose the rest of
+`web/` as a directory. For example:
+
+```text
+web/public/styles/game.css       -> /assets/styles/game.css
+web/public/scripts/view.mjs      -> /assets/scripts/view.mjs
+web/public/images/car.png        -> /assets/images/car.png
+web/public/fonts/racing.woff2    -> /assets/fonts/racing.woff2
+```
+
+Reference them from `web/public/index.html` with root-relative URLs:
+
+```html
+<link rel="stylesheet" href="/assets/styles/game.css">
+<script type="module" src="/assets/scripts/view.mjs"></script>
+```
+
+Inside CSS, `url('../images/car.png')` resolves relative to the CSS file. Inside
+an ES module, `import './drawing.mjs'` resolves relative to that module. Load the
+shared ordinary scripts above first if your renderer uses their browser globals.
+Existing `/race.js`, `/track.js`, `/game.js`, and `/controller.js` URLs still work.
+
+Supported extensions: `css`, `js`, `mjs`, `json`, `png`, `jpg`, `jpeg`, `gif`,
+`webp`, `avif`, `svg`, `ico`, `woff`, `woff2`, `ttf`, `otf`, `mp3`, `ogg`, `wav`.
+Use letters, digits, underscores, hyphens, and dots in filenames and folder names;
+each name must start with a letter, digit, underscore, or hyphen. Spaces, dotfiles,
+directory listings, other extensions, and links escaping the public directory
+are rejected. Asset URLs support query strings such as `?v=2`.
+
+Everything placed here must be intended for browser download. Keep `.env`,
+credentials, server modules, tests, and database scripts outside `web/public/`.
+The server cannot identify a secret copied into an otherwise allowed public file.
+Production assets require the same operator authentication as the page.
 
 ## Game methods and rules
 
@@ -149,7 +198,7 @@ collision occurred during the last update; it is suitable for temporary feedback
 
 `TRACK` is frozen data. Draw it directly; do not recreate its boundaries by eye.
 To replace it, provide a new object to `createGame({ track: customTrack })` and
-render that same object. Add or change geometry in `web/track.js` for the team.
+render that same object. Add or change geometry in `web/game/track.js` for the team.
 
 | Field | Format |
 | --- | --- |
@@ -177,9 +226,17 @@ Origin is the top left. `x` increases right, `y` down. Heading 0 faces right;
 `Math.PI / 2` faces down. Use `cos(angle)` and `sin(angle)` for the heading vector.
 Scale the whole drawing uniformly to fit the screen. Do not scale simulation data.
 
-The result API currently accepts only `lab-loop-v1`, rules version 1. When changing
-the approved track, update the server's accepted version and leaderboard filtering
-together. Do not mix times from different track layouts or physics rules.
+The result API currently accepts only `lab-loop-v1`, rules version 1. Changing
+playable geometry, starts, or gates requires a new `TRACK.id` in `web/game/track.js`.
+Changing physics or race rules requires a new `RULES_VERSION` in `web/game/game.js`,
+also exposed as `RacingGame.RULES_VERSION`. Rendering-only changes such as colors
+or uniform display scaling do not require a new version.
+
+Result validation and leaderboard filtering both use those same shared constants.
+The leaderboard selects only the active track and rules version before ordering
+and limiting results. Historical records stay in the database but are not mixed
+into the active leaderboard. Custom tracks passed only to `createGame()` remain
+local experiments until the team updates the shared track used by the server.
 
 ## Controller interface
 
@@ -196,6 +253,26 @@ is swapped. `meanings[playerIndex]` can contain learned mappings such as
 `{LEFT:'UP', RIGHT:'DOWN', UP:'RIGHT', DOWN:'LEFT'}`. The current page uses the wiring's
 default directions and fixed assignment; a future frontend can implement a
 calibration step and pass the resulting mapping to this controller.
+
+Mappings are independent for each player, even when assignments are swapped.
+Keys are the raw direction reported by the board; values are the desired game
+direction. Unspecified directions retain their original meaning. Example only:
+
+```js
+const calibrated = RacingController.createController({
+  joystickOf: [1, 0], // Player 1 uses physical joystick 2; player 2 uses joystick 1.
+  meanings: [
+    { LEFT: 'UP', RIGHT: 'DOWN', UP: 'RIGHT', DOWN: 'LEFT' },
+    { LEFT: 'DOWN', RIGHT: 'UP', UP: 'LEFT', DOWN: 'RIGHT' },
+  ],
+});
+```
+
+Measure each physical joystick's raw directions through `/state` before choosing
+these values. Keep CENTER and PRESS unchanged. Supply the mappings when creating
+the controller; recreate it if calibration changes. Mapping selection, storage,
+and any calibration screen belong to the frontend teammate. No firmware or
+protocol change is needed for this directional mapping.
 
 | Method | Use |
 | --- | --- |
@@ -248,7 +325,7 @@ requestAnimationFrame(frame);
 
 Add key listeners, polling, blur handling, and visibility handling. On tab
 visibility change, clear input and set `previous = null`; the next frame should
-not advance hidden time. See `web/race.js` for a complete working example.
+not advance hidden time. See `web/public/race.js` for a complete working example.
 
 Send `RacingGame.hardwareCommand(state)` to `/command` when it changes. Use serial
 requests and retry failures; a delayed old command must not overwrite a new one.
@@ -302,7 +379,8 @@ queue.
 
 Leaderboard limits are integers from 1 to 100. Entries contain `race_id`,
 `track_id`, `rules_version`, `completed_at`, `player_id`, `player_name`,
-`finish_time`, and `best_lap_time`. The server returns them in finish-time order,
+`finish_time`, and `best_lap_time`. Only the active track/rules version is returned.
+The server returns them in finish-time order,
 then best lap, saved timestamp, and race ID. Render names as text. Names are
 display labels, not authenticated player accounts. The current prototype does
 not render a leaderboard; its final presentation belongs to the frontend teammate.
@@ -334,3 +412,37 @@ visual layout in a real browser. The earlier manual live Supabase save/read chec
 is separate from these tests. Physical hardware remains unverified. See
 [database.md](database.md#verification-evidence) for the evidence and remaining
 manual checks.
+
+## Local coverage
+
+Passing tests and measuring coverage are separate operations. Node.js 22 has a
+built-in coverage reporter; no package installation is needed. From the
+repository root, run these commands (the long test command is one line):
+
+```sh
+node -e "require('node:fs').mkdirSync('web/coverage', {recursive: true})"
+node --test --experimental-test-coverage --test-coverage-exclude=web/tests/** --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=web/coverage/lcov.info
+```
+
+This runs all tests, prints their results and coverage summary, and writes an
+LCOV coverage report to `web/coverage/lcov.info`. Generated reports are ignored by
+Git. Run from the repository root so report source paths include `web/`. Node
+automatically discovers all `*.test.js` files in `web/tests/`. Only that test
+directory is excluded from coverage statistics; all tests still run.
+The browser harness uses absolute script filenames so coverage includes
+`web/public/race.js`, `web/game/*.js`, `web/backend/*.js`, and `web/server.js`.
+After a move, regenerate the report; an older report retains the old source paths.
+This measures the JavaScript exercised by Node tests, including the simulated
+browser; it does not measure firmware or
+prove real-browser layout or physical hardware behavior.
+
+No report generation/import configuration or repository CI workflows existed at
+review time. Test success alone therefore does not populate Sonar coverage.
+Sonar Automatic Analysis cannot import coverage. The project owner should check
+its analysis method; a future, separately approved CI-based analysis would need
+to generate LCOV before scanning and set
+`sonar.javascript.lcov.reportPaths=web/coverage/lcov.info`. Automatic Analysis
+would also need to be disabled for that switch. This handoff generates coverage
+locally only and changes no workflow, Sonar setting, or quality threshold.
+See [Node test coverage](https://nodejs.org/download/release/v22.18.0/docs/api/test.html#collecting-code-coverage)
+and [Sonar JavaScript coverage](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/test-coverage/javascript-typescript-test-coverage).

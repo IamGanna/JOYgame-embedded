@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createController } = require('./controller.js');
+const { createController } = require('../game/controller.js');
 const message = (positions = ['CENTER', 'CENTER'], presses = [0, 0]) => ({ connected: true, positions, presses, ageMs: 0 });
 
 test('keyboard controls both cars independently, including simultaneous steering', () => {
@@ -84,4 +84,22 @@ test('assignment and calibrated directions are supported; keyboard overrides one
   assert.deepEqual(c.getInputs(0), [{ throttle: 1, brake: 0, steer: 0 }, { throttle: 0, brake: 1, steer: 0 }]);
   c.keyDown('KeyD');
   assert.deepEqual(c.getInputs(0), [{ throttle: 0, brake: 0, steer: 1 }, { throttle: 0, brake: 1, steer: 0 }]);
+});
+
+test('each player can use an independent directional mapping with swapped joysticks', () => {
+  const c = createController({ joystickOf: [1, 0], meanings: [
+    { LEFT: 'UP', RIGHT: 'DOWN', UP: 'RIGHT', DOWN: 'LEFT' },
+    { LEFT: 'DOWN', RIGHT: 'UP', UP: 'LEFT', DOWN: 'RIGHT' },
+  ] });
+  const cases = [
+    [['RIGHT', 'LEFT'], [{ throttle: 1, brake: 0, steer: 0 }, { throttle: 1, brake: 0, steer: 0 }]],
+    [['LEFT', 'RIGHT'], [{ throttle: 0, brake: 1, steer: 0 }, { throttle: 0, brake: 1, steer: 0 }]],
+    [['DOWN', 'UP'], [{ throttle: 0, brake: 0, steer: 1 }, { throttle: 0, brake: 0, steer: 1 }]],
+    [['UP', 'DOWN'], [{ throttle: 0, brake: 0, steer: -1 }, { throttle: 0, brake: 0, steer: -1 }]],
+    [['CENTER', 'PRESS'], [{ throttle: 0, brake: 0, steer: 0 }, { throttle: 0, brake: 0, steer: 0 }]],
+  ];
+  for (const [positions, expected] of cases) {
+    c.acceptHardware(message(positions), 0);
+    assert.deepEqual(c.getInputs(0), expected);
+  }
 });

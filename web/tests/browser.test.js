@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { webcrypto } = require('node:crypto');
-const { validateResult } = require('./results.js');
+const { validateResult } = require('../backend/results.js');
 
 function harness({ reportFailures = 0 } = {}) {
   const elements = new Map(), handlers = new Map(), timers = [];
@@ -42,7 +42,8 @@ function harness({ reportFailures = 0 } = {}) {
     },
   });
   for (const file of ['track.js', 'game.js', 'controller.js']) {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context, { filename: file });
+    const filename = path.join(__dirname, '../game', file);
+    vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
   }
   const create = context.RacingGame.createGame;
   context.RacingGame.createGame = (...args) => { liveGame = create(...args); return liveGame; };
@@ -51,7 +52,8 @@ function harness({ reportFailures = 0 } = {}) {
     if (reportFailures > 0) { reportFailures--; throw new Error('Injected report failure'); }
     return command(...args);
   };
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'race.js'), 'utf8'), context, { filename: 'race.js' });
+  const raceFile = path.join(__dirname, '../public/race.js');
+  vm.runInContext(fs.readFileSync(raceFile, 'utf8'), context, { filename: raceFile });
   return { element, commands, savedIds, handlers, backgroundErrors,
     failNextReport() { reportFailures++; },
     get payload() { return payload; }, get game() { return liveGame; },

@@ -2,7 +2,7 @@
 // Run: node --test
 const test = require('node:test');
 const assert = require('node:assert');
-const server = require('./server.js');
+const server = require('../server.js');
 
 let baseUrl;
 

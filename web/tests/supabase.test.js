@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createSupabase } = require('./supabase.js');
+const { createSupabase } = require('../backend/supabase.js');
+const { TRACK } = require('../game/track.js');
+const { RULES_VERSION } = require('../game/game.js');
 const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_test' };
 
 test('no credentials disable storage without making network calls', async () => {
@@ -30,12 +32,38 @@ test('atomic submission sends server key and stable fingerprint; handles retries
 });
 test('leaderboard is bounded and sorted; legacy server JWT gets a Bearer header', async () => {
   const db = createSupabase({ env: { ...env, SUPABASE_SECRET_KEY: 'eyJ.test' }, fetchImpl: async (url, options) => {
-    assert.ok(url.includes('order=finish_time.asc,best_lap_time.asc,completed_at.asc,race_id.asc&limit=7'));
+    const query = new URL(url).searchParams;
+    assert.equal(query.get('select'), '*');
+    assert.equal(query.get('order'), 'finish_time.asc,best_lap_time.asc,completed_at.asc,race_id.asc');
+    assert.equal(query.get('limit'), '7');
     assert.equal(options.headers.Authorization, 'Bearer eyJ.test');
     return new Response('[{"player_name":"Alice"}]');
   } });
   assert.deepEqual(await db.getLeaderboard(7), [{ player_name: 'Alice' }]);
   await assert.rejects(db.getLeaderboard(101));
+});
+test('leaderboard filters active track and rules before ordering and limiting, preserving row format', async () => {
+  const row = (raceId, trackId, rulesVersion, finishTime) => ({ race_id: raceId, track_id: trackId,
+    rules_version: rulesVersion, completed_at: '2026-12-05T00:00:00Z', player_id: 1,
+    player_name: 'Alice', finish_time: finishTime, best_lap_time: finishTime / 3 });
+  const rows = [row('active-slower', TRACK.id, RULES_VERSION, 60),
+    row('different-track', 'older-track', RULES_VERSION, 10),
+    row('different-rules', TRACK.id, RULES_VERSION + 1, 12),
+    row('both-different', 'older-track', RULES_VERSION + 1, 9),
+    row('active-faster', TRACK.id, RULES_VERSION, 45)];
+  const db = createSupabase({ env, fetchImpl: async (url) => {
+    const query = new URL(url).searchParams;
+    assert.equal(query.get('track_id'), `eq.${TRACK.id}`);
+    assert.equal(query.get('rules_version'), `eq.${RULES_VERSION}`);
+    // Simulate PostgREST applying the requested filters before order/limit.
+    const selected = rows.filter((entry) => `eq.${entry.track_id}` === query.get('track_id')
+      && `eq.${entry.rules_version}` === query.get('rules_version'))
+      .sort((a, b) => a.finish_time - b.finish_time).slice(0, Number(query.get('limit')));
+    return new Response(JSON.stringify(selected));
+  } });
+  assert.deepEqual(await db.getLeaderboard(), [rows[4], rows[0]]);
+  assert.deepEqual(await db.getLeaderboard(1), [rows[4]]);
+  assert.equal(rows.length, 5); // Historical rows remain stored.
 });
 test('database conflicts, failures, malformed responses and timeouts are sanitized', async () => {
   for (const [fetchImpl, code] of [

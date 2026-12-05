@@ -63,11 +63,11 @@ the automated tests.
 | STM32 | `hardware/Project/Core/Src/game.c` |
 | ESP32 | `esp32/bridge/` |
 | Server | `web/server.js` |
-| Web page | `web/index.html` |
-| Rules of the game | `web/game.js` |
-| Shared track | `web/track.js` |
-| Controller mapping | `web/controller.js` |
-| Rendering and browser input | `web/race.js` |
+| Web page | `web/public/index.html` |
+| Rules of the game | `web/game/game.js` |
+| Shared track | `web/game/track.js` |
+| Controller mapping | `web/game/controller.js` |
+| Rendering and browser input | `web/public/race.js` |
 
 ## What you need
 

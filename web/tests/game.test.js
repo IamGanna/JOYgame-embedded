@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createGame, PHYSICS, hardwareCommand } = require('./game.js');
-const { TRACK, onRoad, crossing } = require('./track.js');
+const { createGame, PHYSICS, hardwareCommand } = require('../game/game.js');
+const { TRACK, onRoad, crossing } = require('../game/track.js');
 
 function advance(game, seconds, inputs = [], hz = 120) {
   for (let i = 0; i < Math.round(seconds * hz); i++) game.updateGame(1 / hz, inputs);
@@ -172,7 +172,7 @@ test('real driving completes three valid laps, times them, and finishes once', (
   assert.equal(a.position, 1);
   assert.equal(hardwareCommand(state), 'OVER:3');
   const result = game.getRaceResult('12345678-1234-4234-8234-123456789abc', ['Alice', 'Bob']);
-  assert.doesNotThrow(() => require('./results.js').validateResult(result));
+  assert.doesNotThrow(() => require('../backend/results.js').validateResult(result));
   assert.deepEqual(advance(game, 1, [{ throttle: 1 }]), state);
 });
 

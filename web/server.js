@@ -4,18 +4,49 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { createHash, timingSafeEqual } = require('node:crypto');
-const { validateResult } = require('./results.js');
-const { createSupabase } = require('./supabase.js');
+const { validateResult } = require('./backend/results.js');
+const { createSupabase } = require('./backend/supabase.js');
 
 const VALID_MESSAGE = /^JOY(:(UP|DOWN|LEFT|RIGHT|CENTER|PRESS)){2}$/;
 const VALID_STATE = /^(READY|(PLAY|OVER):\d{1,3})$/;
 const FILES = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/race.js': ['race.js', 'text/javascript; charset=utf-8'],
-  '/track.js': ['track.js', 'text/javascript; charset=utf-8'],
-  '/game.js': ['game.js', 'text/javascript; charset=utf-8'],
-  '/controller.js': ['controller.js', 'text/javascript; charset=utf-8'],
+  '/': ['public/index.html', 'text/html; charset=utf-8'],
+  '/race.js': ['public/race.js', 'text/javascript; charset=utf-8'],
+  '/track.js': ['game/track.js', 'text/javascript; charset=utf-8'],
+  '/game.js': ['game/game.js', 'text/javascript; charset=utf-8'],
+  '/controller.js': ['game/controller.js', 'text/javascript; charset=utf-8'],
 };
+const ASSET_TYPES = {
+  '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.avif': 'image/avif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
+};
+
+async function readAsset(publicDir, pathname) {
+  let parts;
+  try { parts = pathname.slice('/assets/'.length).split('/').map(decodeURIComponent); }
+  catch { return null; }
+  // Deliberately simple public filenames; reject dotfiles and Windows path syntax too.
+  if (!parts.every((part) => /^[a-z0-9_-][a-z0-9._-]*$/i.test(part))) return null;
+  const type = ASSET_TYPES[path.extname(parts.at(-1)).toLowerCase()];
+  if (!type) return null;
+  try {
+    const filename = await fs.promises.realpath(path.join(publicDir, ...parts));
+    const relative = path.relative(publicDir, filename);
+    // Resolve links/junctions before checking containment; never follow one outside public/.
+    if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || relative === '..') return null;
+    if (relative.split(path.sep).some((part) => part.startsWith('.'))
+      || !ASSET_TYPES[path.extname(filename).toLowerCase()]) return null;
+    if (!(await fs.promises.stat(filename)).isFile()) return null;
+    return { type, content: await fs.promises.readFile(filename) };
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EISDIR', 'ELOOP'].includes(error.code)) return null;
+    throw error;
+  }
+}
 
 function sameSecret(actual, expected) {
   const digest = (text) => createHash('sha256').update(text).digest();
@@ -34,7 +65,9 @@ function readBody(req, limit) {
   });
 }
 
-function createServer({ env = process.env, store = createSupabase({ env }), now = Date.now } = {}) {
+function createServer({ env = process.env, store = createSupabase({ env }), now = Date.now,
+  publicDir = path.join(__dirname, 'public') } = {}) {
+  publicDir = path.resolve(publicDir);
   const production = env.NODE_ENV === 'production';
   if (production && (!env.OPERATOR_USER || !env.OPERATOR_PASSWORD || env.OPERATOR_USER.includes(':')
     || !env.APP_ORIGIN || new URL(env.APP_ORIGIN).protocol !== 'https:'
@@ -92,6 +125,11 @@ function createServer({ env = process.env, store = createSupabase({ env }), now 
         const [name, type] = file;
         const content = await fs.promises.readFile(path.join(__dirname, name));
         return res.writeHead(200, { 'Content-Type': type }).end(content);
+      }
+      if (req.method === 'GET' && pathname.startsWith('/assets/')) {
+        const asset = await readAsset(publicDir, pathname);
+        if (!asset) return res.writeHead(404).end('NOT FOUND\n');
+        return res.writeHead(200, { 'Content-Type': asset.type }).end(asset.content);
       }
       if (route === 'GET /state') {
         const connected = expireInput();

@@ -1,5 +1,6 @@
 // Server-side validation. These checks catch bad data, not fabricated browser scores.
-const { TRACK } = require('./track.js');
+const { TRACK } = require('../game/track.js');
+const { RULES_VERSION } = require('../game/game.js');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const validTime = (n) => Number.isFinite(n) && n > 0 && n <= 86400;
 const close = (a, b) => Math.abs(a - b) < 0.000001;
@@ -7,7 +8,7 @@ const close = (a, b) => Math.abs(a - b) < 0.000001;
 function validateResult(value) {
   const bad = () => { throw new TypeError('Invalid race result'); };
   if (!value || typeof value !== 'object' || !UUID.test(value.raceId)
-    || value.trackId !== TRACK.id || value.rulesVersion !== 1
+    || value.trackId !== TRACK.id || value.rulesVersion !== RULES_VERSION
     || ![1, 2].includes(value.winner) || !validTime(value.elapsedTime)
     || !Array.isArray(value.players) || value.players.length !== 2) bad();
   const players = value.players.map((p, i) => {
@@ -28,7 +29,7 @@ function validateResult(value) {
       finishTime: p.finishTime, bestLapTime: p.bestLapTime, lapTimes: [...p.lapTimes] };
   });
   // Fixed key order and normalized names/UUID make retries compare consistently.
-  return { raceId: value.raceId.toLowerCase(), trackId: value.trackId, rulesVersion: 1,
+  return { raceId: value.raceId.toLowerCase(), trackId: value.trackId, rulesVersion: RULES_VERSION,
     winner: value.winner, elapsedTime: value.elapsedTime, players };
 }
 module.exports = { validateResult };

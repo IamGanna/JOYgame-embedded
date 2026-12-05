@@ -4,6 +4,7 @@
   const { TRACK, onRoad, crossing } = typeof module !== 'undefined' && module.exports
     ? require('./track.js') : root.RacingTrack;
   const STEP = 1 / 120;
+  const RULES_VERSION = 1;
   const PHYSICS = Object.freeze({ radius: 12, acceleration: 110, braking: 220,
     friction: 24, maxSpeed: 220, reverseSpeed: 80, steering: 2.6 });
   const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -21,7 +22,7 @@
 
     function resetGame() {
       accumulator = 0;
-      state = { phase: 'READY', trackId: track.id, rulesVersion: 1, lapsToWin: 3, countdown: 3,
+      state = { phase: 'READY', trackId: track.id, rulesVersion: RULES_VERSION, lapsToWin: 3, countdown: 3,
         elapsedTime: 0, winner: null, players: track.starts.map((start, i) => ({
           id: i + 1, ...start, speed: 0, radius: PHYSICS.radius, completedLaps: 0,
           currentLap: 1, lapTimes: [], bestLapTime: null, finishTime: null,
@@ -176,7 +177,7 @@
     return `${state.phase === 'FINISHED' ? 'OVER' : 'PLAY'}:${score}`;
   }
 
-  const api = { createGame, PHYSICS, hardwareCommand };
+  const api = { createGame, PHYSICS, RULES_VERSION, hardwareCommand };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RacingGame = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
