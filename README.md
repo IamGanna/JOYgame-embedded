@@ -23,8 +23,12 @@ The old `/race-test` link redirects to `/`.
   variables, result retries, production protection, and hardware HTTPS coordination.
 - [Hardware protocol](docs/protocol.md): existing messages and racing lap scores.
 
-Physical hardware operation and live database connectivity must be checked
-separately. No deployment is included.
+Automated tests use mocked Supabase and a simulated browser environment. A manual
+race was saved to live Supabase and found by its race ID in the leaderboard on
+2026-12-05. That smoke check does not verify concurrent database writes, database
+access rules, or physical hardware. See the verification notes in
+[docs/database.md](docs/database.md). Board testing and Render deployment remain
+with the assigned teammates.
 
 ## Group Members
 
@@ -86,7 +90,11 @@ flowchart LR
 
 1. The STM32 reads the joystick and sends its position to the ESP32. The STM32 has no Wi-Fi, so the ESP32 passes it to the server.
 2. The web page asks the server for both joystick positions and runs the racing simulation.
-3. The server answers the STM32 with the state of the race. The STM32 shows it: blue for playing, a green flash and a beep for a completed lap, red and three beeps when the race finishes.
+3. The server answers the STM32 with the state of the race. The existing firmware
+   uses blue for playing, a green flash and a beep when it receives a changed
+   nonzero PLAY score, and red with three beeps when the race finishes. A score is
+   the total completed laps; the winning lap sends OVER directly. These signals
+   still require physical testing.
 
 ## Project Structure
 

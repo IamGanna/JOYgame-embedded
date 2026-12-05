@@ -124,20 +124,30 @@
     } catch {
       controller.disconnect();
       byId('connection').textContent = 'Server unavailable; hardware input cleared. Keyboard racing still works.';
+    } finally {
+      setTimeout(() => {
+        pollHardware().catch((error) => console.error('Hardware polling failed:', error));
+      }, 50);
     }
-    setTimeout(pollHardware, 50);
   }
   async function reportHardware() {
-    const command = RacingGame.hardwareCommand(game.getGameState());
-    // Serial requests prevent an old command arriving after a newer one.
-    if (command !== lastCommand || performance.now() - lastReportAt > 1000) {
-      try {
-        const response = await fetch('/command', { method: 'POST', body: command, signal: AbortSignal.timeout(800) });
-        if (response.ok) { lastCommand = command; lastReportAt = performance.now(); }
-      } catch { /* Retry next time. Network errors do not stop the simulation. */ }
+    try {
+      const command = RacingGame.hardwareCommand(game.getGameState());
+      // Keep requests serial; after a timeout, the next attempt uses the latest state.
+      if (command !== lastCommand || performance.now() - lastReportAt > 1000) {
+        try {
+          const response = await fetch('/command', { method: 'POST', body: command, signal: AbortSignal.timeout(800) });
+          if (response.ok) { lastCommand = command; lastReportAt = performance.now(); }
+        } catch { /* Retry next time. Network errors do not stop the simulation. */ }
+      }
+    } finally {
+      setTimeout(() => {
+        reportHardware().catch((error) => console.error('Hardware reporting failed:', error));
+      }, 100);
     }
-    setTimeout(reportHardware, 100);
   }
   draw(game.getGameState());
-  requestAnimationFrame(frame); pollHardware(); reportHardware();
+  requestAnimationFrame(frame);
+  pollHardware().catch((error) => console.error('Hardware polling failed:', error));
+  reportHardware().catch((error) => console.error('Hardware reporting failed:', error));
 })();

@@ -184,6 +184,54 @@ test('player two can win independently, and reset clears the whole race', () => 
   assert.equal(hardwareCommand(game.getGameState()), 'READY');
 });
 
+for (const [offset, expectedWinner] of [[0, 1], [0.001, 2], [-0.001, 1]]) {
+  test(`same-step finishes use crossing time, then player ID (player 2 offset ${offset})`, () => {
+    // Wider road lets both cars follow identical controls without wall collisions.
+    const track = { ...TRACK, id: 'finish-test',
+      outer: [[-100, -100], [900, -100], [900, 700], [-100, 700]],
+      inner: [[260, 240], [540, 240], [560, 260], [560, 340], [540, 360], [260, 360], [240, 340], [240, 260]],
+      starts: [TRACK.starts[0], { ...TRACK.starts[1], x: 340 + offset }],
+    };
+    const game = playing({ track });
+    // Delay the reference finish so it supplies full-step positions even when
+    // the tested race stops partway through that step. Do not duplicate physics.
+    const reference = playing({ track: { ...track, checkpoints: [
+      { ...track.checkpoints[0], a: [410, 40], b: [410, 200] }, ...track.checkpoints.slice(1),
+    ] } });
+    let state = game.getGameState(), previous, referenceState, lastInput, next = 0;
+    for (let frame = 0; frame < 120 * 100 && state.phase !== 'FINISHED'; frame++) {
+      const p = state.players[0];
+      if (Math.hypot(p.x - route[next][0], p.y - route[next][1]) < 65) next = (next + 1) % route.length;
+      lastInput = pilot(p, route[next]);
+      previous = state;
+      referenceState = reference.updateGame(1 / 120, [lastInput, lastInput]);
+      state = game.updateGame(1 / 120, [lastInput, lastInput]);
+      assert.ok(state.players.every((car) => !car.collided));
+    }
+    assert.equal(state.phase, 'FINISHED');
+    assert.equal(referenceState.phase, 'PLAYING');
+    // Verify that BOTH cars would cross in this full physics step, not just this frame.
+    const fractions = previous.players.map((p, i) => {
+      assert.equal(p.completedLaps, 2);
+      assert.equal(p.nextCheckpoint, 0);
+      return crossing(p, referenceState.players[i], track.checkpoints[0]);
+    });
+    assert.ok(fractions.every((fraction) => fraction !== null && fraction >= 0 && fraction <= 1));
+    if (offset === 0) assert.equal(fractions[0], fractions[1]);
+    else assert.ok(fractions[expectedWinner - 1] < fractions[2 - expectedWinner]);
+    assert.equal(state.winner, expectedWinner);
+    const winner = state.players[expectedWinner - 1], loser = state.players[2 - expectedWinner];
+    assert.equal(winner.finishTime, state.elapsedTime);
+    assert.ok(Math.abs(winner.finishTime - (previous.elapsedTime + fractions[expectedWinner - 1] / 120)) < 1e-8);
+    assert.equal(winner.completedLaps, 3);
+    assert.equal(loser.completedLaps, 2);
+    assert.equal(loser.finishTime, null);
+    assert.equal(winner.position, 1);
+    assert.equal(hardwareCommand(state), 'OVER:5');
+    assert.deepEqual(game.updateGame(0.25, [lastInput, lastInput]), state);
+  });
+}
+
 test('snapshots and custom track data cannot mutate a live game', () => {
   const track = JSON.parse(JSON.stringify(TRACK));
   const game = createGame({ track });

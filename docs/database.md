@@ -6,12 +6,14 @@ Node.js 22+ is sufficient. No new dependencies are used. From `web/`, `node serv
 starts the racing game at `/` without any credentials. The old `/race-test` link
 redirects to `/`. Only one game tab should control the hardware at a time.
 
-For storage, create a Supabase project separately. Run
-`supabase/migrations/001_racing.sql` once in its SQL editor. This file is the initial
-schema and migration; there is no separate duplicate schema file to keep in sync.
-It creates two tables, one view, and one database function. Database setup is not
-performed automatically by server startup and was not applied to a live project
-as part of this implementation.
+Use the team's existing Supabase project for storage. Only for a new empty
+database, run `supabase/migrations/001_racing.sql` once in its SQL editor. This
+file is the initial schema and migration; there is no separate duplicate schema
+file to keep in sync. It creates two tables, one view, and one database function.
+Startup does not create or migrate a database automatically. If an object such as
+`races` already exists, inspect its columns and the remaining objects before
+applying anything. Do not delete existing data or blindly rerun the initial
+migration. This stabilization pass does not change the schema or apply live SQL.
 
 Copy `web/.env.example` to `web/.env`, which is already ignored by Git. Set
 `SUPABASE_URL` to the HTTPS project URL and `SUPABASE_SECRET_KEY` to a server secret
@@ -140,6 +142,11 @@ continues working unchanged with the local development server but cannot connect
 directly to the protected public service. Merely changing `SERVER_URL` to HTTPS
 has not been established to work and must not be presented as a verified solution.
 
+For unchanged firmware, the simplest compatible proposal is a trusted local
+gateway. The hardware/deployment teammates must agree on its host, the ESP32's
+configured server address, and who manages the HTTPS connection and token.
+The Render app remains the existing single Node service.
+
 Coordinate one of these paths with the hardware/deployment team:
 
 - Use a trusted local gateway reachable only on the lab network. It forwards only
@@ -160,8 +167,20 @@ protection reduce mistakes and casual access; they do not prove that a race was
 played. Competitive score verification would need a trusted simulation or replay
 validation, which is outside this term project's current scope.
 
-Automated tests mock Supabase and exercise its request/error behavior. Apply the
-migration to a test project separately, submit a race twice, try a conflicting
-retry, check both player records and leaderboard order, and confirm public keys
-cannot access tables/functions. Live database and physical hardware checks remain
-separate from these automated tests.
+## Verification evidence
+
+These checks have different scopes:
+
+| Check | Evidence and limits |
+| --- | --- |
+| Automated Node tests | HTTP endpoints, input handling, simulated browser scripts, result validation, mocked Supabase requests/errors/retries, and configured production access checks. They do not call a live database or a real board. |
+| Earlier manual live smoke check, 2026-12-05 | The user finished a race, the page reported a successful save, and a read of `/leaderboard` found the same race ID with the expected winner and times. This verifies that save/read path for that race. It was separate from the automated suite. |
+| Database source review | The migration wraps a race and both player inserts in one database function transaction, and uses a primary key plus submission hash for retries. This is a review of the intended schema, not a live rollback/concurrency test. |
+| Physical hardware | Not performed. Firmware behavior is described from source; LED/buzzer output, joystick feel, and network timing still need the boards. |
+
+The earlier smoke check does not establish live conflicting/concurrent retry
+behavior, transaction rollback, ordering across multiple leaderboard rows, or
+database access denial for public keys. Verify these separately on an agreed test
+database before relying on them. No new project or schema change is required by
+this code review. Use the hardware checklist for board tests, and coordinate the
+gateway/HTTPS path before attempting public hardware integration.

@@ -4,6 +4,22 @@ The main `/` page runs the two-player racing game. Its simple renderer consumes
 the shared game modules and can be replaced by the frontend teammate. The old
 `/race-test` link redirects to `/`. No packages need to be installed.
 
+## Frontend ownership
+
+The current page is a functional prototype. The frontend teammate can change
+`web/index.html` (markup and styles) and the rendering/input bindings in
+`web/race.js`. Keep the game loop, input cleanup, and API error handling when
+replacing the prototype. The existing script expects its named controls and
+canvas to exist; update those bindings together if the markup changes.
+
+`web/game.js`, `web/track.js`, and `web/controller.js` remain shared logic owned by
+the game/backend developer. Draw snapshots instead of recalculating movement,
+collisions, checkpoints, or winners in the renderer. Agree on track changes before
+changing the shared geometry or the result API's accepted track version.
+
+`web/server.js`, `web/results.js`, `web/supabase.js`, and the SQL migration belong
+to the backend/database work. STM32 and ESP32 firmware belong to the hardware team.
+
 ## Run locally
 
 Use Node.js 22 or newer. In `web/`, run:
@@ -248,6 +264,52 @@ localhost or HTTPS; the racing page has a `getRandomValues()` fallback for LAN H
 Keep the identical ID and payload when retrying. Generate a new ID only for a new
 race. Render player names with `textContent`, not `innerHTML`.
 
+## Saving results and reading the leaderboard
+
+The frontend can call these functions from an async event handler with
+`try`/`catch`, and show any error without stopping the game loop:
+
+```js
+async function saveRace(result) {
+  const response = await fetch('/results', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(result),
+    signal: AbortSignal.timeout(7000),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'SAVE_FAILED');
+  return body; // { raceId, duplicate }
+}
+
+async function readLeaderboard(limit = 10) {
+  const response = await fetch(`/leaderboard?limit=${limit}`, {
+    signal: AbortSignal.timeout(7000),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'LEADERBOARD_FAILED');
+  return body.entries;
+}
+```
+
+Capture the result once at FINISHED, before resetting the game or changing names.
+Retry that exact payload after a failed or timed-out save: the server may have
+saved it even if the reply was lost. A new save returns 201; an identical retry
+returns 200 with `duplicate: true`; conflicting contents for one ID return 409.
+Without database settings, both storage endpoints return 503. Do not refresh or
+reset an unsaved race if you still need to retry it; this prototype has no offline
+queue.
+
+Leaderboard limits are integers from 1 to 100. Entries contain `race_id`,
+`track_id`, `rules_version`, `completed_at`, `player_id`, `player_name`,
+`finish_time`, and `best_lap_time`. The server returns them in finish-time order,
+then best lap, saved timestamp, and race ID. Render names as text. Names are
+display labels, not authenticated player accounts. The current prototype does
+not render a leaderboard; its final presentation belongs to the frontend teammate.
+
+On the production site, browser requests use the operator authentication already
+established when opening the page. No Supabase key belongs in these functions.
+
 ## Development checks
 
 1. Start: confirm the three-second countdown, then independent movement with
@@ -267,4 +329,8 @@ race. Render player names with `textContent`, not `innerHTML`.
 
 Automated tests exercise real simulation laps, collisions, input, browser script
 wiring, endpoint validation, production access, and mocked database requests.
-They do not establish physical hardware operation or live Supabase connectivity.
+The browser tests execute scripts against a simulated DOM; they do not verify
+visual layout in a real browser. The earlier manual live Supabase save/read check
+is separate from these tests. Physical hardware remains unverified. See
+[database.md](database.md#verification-evidence) for the evidence and remaining
+manual checks.

@@ -38,7 +38,7 @@ repeats that state until it changes, so a lost reply does no harm.
 | Race phase | Reply | What the board does |
 | --- | --- | --- |
 | READY | `READY` | LED off |
-| COUNTDOWN or PLAYING | `PLAY:<score>` | Blue LED. When the score increases: green flash and one short beep |
+| COUNTDOWN or PLAYING | `PLAY:<score>` | Blue LED. A changed nonzero PLAY reply causes a green flash and one short beep |
 | FINISHED | `OVER:<score>` | Red LED and three beeps |
 | Invalid message | `ERROR` | No state change |
 
@@ -47,8 +47,19 @@ PLAY/OVER message format. It is at most 5: the winner has 3 laps and the unfinis
 player has at most 2. The first player to finish three valid laps ends the race.
 Cars must cross gates 1, 2, 3, then FINISH in order and in the forward direction.
 
+The winning lap sends OVER directly, so it uses the end-of-race signal instead
+of a separate green flash. The board observes total-score changes, not individual
+lap events. If both cars complete a non-winning lap before the next board reply,
+the score can jump by two and the firmware produces only one flash/beep. Repeated
+identical replies do not trigger another sound. The protocol carries neither a
+player ID for each lap nor separate checkpoint/collision events.
+
 The LED and buzzer descriptions reflect the existing firmware behavior, not a
 claim of physical verification. Its buzzer delays can briefly delay input messages.
+The end-of-race sequence blocks joystick reading for about 900 ms in the current
+STM32 code; test its timing around restart before changing input timeouts. Any
+firmware change to play sounds while continuing input reads belongs to the
+hardware team.
 If the ESP32 cannot reach the website, it answers `NO WIFI` or `NO SERVER` itself.
 The board then keeps showing its last state.
 
@@ -94,7 +105,11 @@ replayed. Press again after the page connects to start a race.
 The page sends `READY`, `PLAY:<score>`, and `OVER:<score>` to `/command`.
 `RacingGame.hardwareCommand(state)` builds these commands from the simulation.
 Send requests sequentially and retry failures to avoid an old command arriving
-after a new one. READY is also sent when the race is reset.
+after a new one during normal operation. After a timeout, retry the latest state;
+serial requests alone do not guarantee ordering across delayed/lost connections.
+READY is also sent when the race is reset. Startup and timer invocations handle
+background promise errors, and the next poll/report is scheduled even if a task
+fails. Expected network errors leave the browser simulation running.
 
 Keyboard controls are WASD for player 1, arrow keys for player 2, and Enter to
 start/restart. Keyboard input can accelerate and steer at the same time.

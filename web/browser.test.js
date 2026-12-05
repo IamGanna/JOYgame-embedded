@@ -8,7 +8,7 @@ const path = require('node:path');
 const { webcrypto } = require('node:crypto');
 const { validateResult } = require('./results.js');
 
-function harness() {
+function harness({ reportFailures = 0 } = {}) {
   const elements = new Map(), handlers = new Map(), timers = [];
   const noop = () => {};
   const pen = new Proxy({}, { get: () => noop, set: () => true });
@@ -22,8 +22,8 @@ function harness() {
     return elements.get(id);
   }
   let now = 0, frame, liveGame, payload;
-  const commands = [], savedIds = [], responses = [503, 201, 200];
-  const context = vm.createContext({ console, crypto: webcrypto, AbortSignal,
+  const commands = [], savedIds = [], responses = [503, 201, 200], backgroundErrors = [];
+  const context = vm.createContext({ console: { ...console, error: (...args) => backgroundErrors.push(args) }, crypto: webcrypto, AbortSignal,
     performance: { now: () => now },
     requestAnimationFrame: (callback) => { frame = callback; },
     setTimeout: (callback) => { timers.push(callback); },
@@ -46,16 +46,49 @@ function harness() {
   }
   const create = context.RacingGame.createGame;
   context.RacingGame.createGame = (...args) => { liveGame = create(...args); return liveGame; };
+  const command = context.RacingGame.hardwareCommand;
+  context.RacingGame.hardwareCommand = (...args) => {
+    if (reportFailures > 0) { reportFailures--; throw new Error('Injected report failure'); }
+    return command(...args);
+  };
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'race.js'), 'utf8'), context, { filename: 'race.js' });
-  return { element, commands, savedIds, handlers,
+  return { element, commands, savedIds, handlers, backgroundErrors,
+    failNextReport() { reportFailures++; },
     get payload() { return payload; }, get game() { return liveGame; },
     tick() { now += 1000 / 60; frame(now); },
     key(code, down = true, target = element('track')) {
       handlers.get(down ? 'keydown' : 'keyup')({ code, target, preventDefault: noop });
     },
-    async runTimers() { for (const callback of timers.splice(0)) await callback(); },
+    async runTimers() {
+      for (const callback of timers.splice(0)) await callback();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
   };
 }
+
+test('startup reporting failures are handled and retried without stopping the game', async () => {
+  const h = harness({ reportFailures: 1 });
+  // Allow startup promises to settle, including any unhandled rejection.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.backgroundErrors.length, 1);
+  assert.equal(h.backgroundErrors[0][1].message, 'Injected report failure');
+  h.element('start').listeners.click(); h.tick();
+  assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
+  await h.runTimers();
+  assert.ok(h.commands.includes('PLAY:0'));
+});
+
+test('reporting failures in later timer callbacks are handled and polling continues', async () => {
+  const h = harness();
+  await new Promise((resolve) => setImmediate(resolve));
+  h.failNextReport();
+  await h.runTimers();
+  assert.equal(h.backgroundErrors.length, 1);
+  assert.equal(h.backgroundErrors[0][1].message, 'Injected report failure');
+  h.element('start').listeners.click(); h.tick();
+  await h.runTimers();
+  assert.ok(h.commands.includes('PLAY:0'));
+});
 
 test('browser globals, start button, two-player keyboard, blur and reset work together', async () => {
   const h = harness();
@@ -78,6 +111,7 @@ test('browser globals, start button, two-player keyboard, blur and reset work to
   assert.equal(h.game.getGameState().elapsedTime, 0);
   await h.runTimers();
   assert.ok(h.commands.includes('READY'));
+  assert.equal(h.backgroundErrors.length, 0);
 });
 
 test('browser harness drives a race, builds valid results, and retries the same ID after storage failure', async () => {
@@ -109,6 +143,7 @@ test('browser harness drives a race, builds valid results, and retries the same 
   assert.equal(h.payload.players[1].finishTime, null);
   await h.runTimers();
   assert.ok(h.commands.includes('OVER:3'));
+  assert.equal(h.backgroundErrors.length, 0);
   h.key('Enter', true); h.tick();
   assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
 });

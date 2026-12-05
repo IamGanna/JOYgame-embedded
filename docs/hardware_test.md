@@ -1,6 +1,7 @@
 # Hardware Test
 
-This test checks that each module works and is wired correctly, before we write the real program.
+This standalone test checks that each module works and is wired correctly.
+The checklist below describes manual work to perform, not completed test results.
 
 The code is in `hardware/Project/Core/Src/hw_test.c`. To run it, change `game_run` to `hw_test_run` in both places in `main.c`. Right now `main.c` runs the game, which the full test below checks.
 
@@ -108,10 +109,16 @@ are needed to race locally.
 | Return to CENTER | Input becomes neutral and the car gradually slows | |
 | Hit a wall or the other car | The car slows and stays on the road; the race continues | |
 | Cross FINISH before gates 1, 2, and 3 | No lap is awarded | |
-| Drive gates 1, 2, 3, then FINISH | Lap count increases, with a green flash and one short beep | |
+| Complete a non-winning lap, then let the updated PLAY score reach the board | Lap count increases, with a green flash and one short beep | |
 | Complete three valid laps | The page shows the winner. The LED turns red, with three beeps | |
 | Press either joystick after finishing | A new countdown starts and lap/timing state resets | |
 | Disconnect the bridge while accelerating | Hardware input becomes neutral after the stale-input timeout | |
+
+The winning lap uses OVER and the end-of-race signal directly. The shared LED and
+buzzer report total lap changes, not separate player events. Two laps completed
+before one board reply can produce a single flash/beep. The firmware waits while
+playing sounds, so check joystick responsiveness and restart timing on the boards.
+Do not mark those checks complete from the Node tests alone.
 
 The page uses fixed assignments and the wiring's default directions. It does not
 run a calibration wizard. If a direction is wrong, check joystick orientation,
@@ -122,6 +129,11 @@ The current protocol sends one direction at a time, so a joystick cannot acceler
 and steer simultaneously. For protected public hosting, coordinate HTTPS and the
 hardware gateway with the team; see [database.md](database.md). Local tests keep
 using the existing firmware and `/data` endpoint.
+
+The earlier live Supabase smoke check saved one completed race and found it in the
+leaderboard; it did not use or verify these physical modules. Automated database
+tests use mocks. See [database.md](database.md#verification-evidence) for the exact
+scope and remaining database checks.
 
 ## If something fails
 
