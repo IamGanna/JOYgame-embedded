@@ -2,6 +2,41 @@
 
 Term project for Embedded System Lab (2110366), semester 2026/1.
 
+## Racing game
+
+This is a two-player racing game with shared track geometry, joystick and keyboard
+controls, a result API, and an optional Supabase database. The first player to
+complete three valid laps wins. The current page uses a simple temporary track.
+
+Use Node.js 22 or newer. From `web/`, run `node server.js`, then open
+http://localhost:3000/ to race. Player 1 uses WASD,
+player 2 uses the arrow keys, and Enter starts or restarts. No dependencies,
+Supabase credentials, or authentication are required for local racing.
+
+Run all automated tests in `web/tests/` with `node --test` from `web/`. Supabase
+is mocked during tests. Production serves the same racing page behind operator authentication.
+The old `/race-test` link redirects to `/`.
+
+- [Game and frontend interface](docs/game-interface.md): rules, shared track,
+  controller inputs, module usage, public asset organization, local coverage, and
+  manual racing checks. New assets go in `web/public/` and load at `/assets/`.
+- [Database and API setup](docs/database.md): SQL migration, optional environment
+  variables, result retries, production protection, and hardware HTTPS coordination.
+- [Hardware protocol](docs/protocol.md): existing messages and racing lap scores.
+
+The leaderboard returns only the active track and rules version; historical
+records remain stored. Change the track ID when playable geometry changes.
+Both players support independent joystick direction mappings. Final rendering,
+calibration UI, physical board checks, and deployment belong to the assigned
+teammates; see the handoff guides above for their configuration and checklists.
+
+Automated tests use mocked Supabase and a simulated browser environment. A manual
+race was saved to live Supabase and found by its race ID in the leaderboard on
+2026-12-05. That smoke check does not verify concurrent database writes, database
+access rules, or physical hardware. See the verification notes in
+[docs/database.md](docs/database.md). Board testing and Render deployment remain
+with the assigned teammates.
+
 ## Group Members
 
 - Kantinun Sucharitkul
@@ -11,7 +46,8 @@ Term project for Embedded System Lab (2110366), semester 2026/1.
 
 ## Overview
 
-This project is a Web game. You play the game with a real joystick, and the game runs on a web page. 
+This project is a two-player racing game. Each player controls a car with a real
+joystick, and the game runs on a web page.
 
 The board also reacts to the game with a 3-color LED and a buzzer.
 
@@ -21,7 +57,7 @@ The board also reacts to the game with a 3-color LED and a buzzer.
 |--------------------|---------------------|------------------------------|
 | Microcontroller    | STM32 NUCLEO-F411RE | Main board that runs our code |
 | Wi-Fi board        | NodeMCU ESP32-S3    | Connects the STM32 to the website |
-| Joystick           | KY-023              | Steers the snake             |
+| Joystick           | KY-023              | Controls acceleration, braking, and steering |
 | Passive buzzer     | KY-006              | Sound output                 |
 | 3-color LED        | KY-016              | Light output                 |
 
@@ -60,8 +96,12 @@ flowchart LR
 ```
 
 1. The STM32 reads the joystick and sends its position to the ESP32. The STM32 has no Wi-Fi, so the ESP32 passes it to the server.
-2. The web page asks the server for the position and moves the snake.
-3. The server answers the STM32 with the state of the game. The STM32 shows it: blue for playing, a green flash and a beep for eating, red and three beeps for game over.
+2. The web page asks the server for both joystick positions and runs the racing simulation.
+3. The server answers the STM32 with the state of the race. The existing firmware
+   uses blue for playing, a green flash and a beep when it receives a changed
+   nonzero PLAY score, and red with three beeps when the race finishes. A score is
+   the total completed laps; the winning lap sends OVER directly. These signals
+   still require physical testing.
 
 ## Project Structure
 
@@ -78,6 +118,26 @@ embedded/
 │   └── Project.ioc       pin and peripheral settings
 └── web/                  website: the server and the game
 ```
+
+The web directory separates shared game logic, private backend code, frontend,
+and tests:
+
+```text
+web/
+  server.js                 single Node service entry point
+  .env                      optional local secrets; ignored by Git
+  .env.example              configuration template
+  game/                     game.js, track.js, controller.js
+  backend/                  results.js, supabase.js
+  public/                   index.html, race.js, and frontend assets
+  tests/                    all *.test.js files
+```
+
+Disk locations do not change browser URLs: `/` still serves the racing page,
+and `/race.js`, `/game.js`, `/track.js`, and `/controller.js` still work.
+Additional public assets load at `/assets/`. Backend code, tests, and environment
+files have no static route. Start the same single Render Web Service with
+`node server.js` and `web/` as its root directory.
 
 Edit `Project.ioc` with STM32CubeMX, the pin setup tool built into STM32CubeIDE. After saving, it regenerates part of the code in `Core/`.
 
@@ -100,4 +160,7 @@ The hardware test checks that each module works and is wired correctly. The full
 
 You need Node.js. In the `web/` folder, run `node server.js`. Then open http://localhost:3000.
 
-Without the boards, you can play with the arrow keys. Press Enter to start. To play with the joystick, the ESP32 also needs your Wi-Fi details. See the full test in [docs/hardware_test.md](docs/hardware_test.md).
+Without the boards, player 1 uses WASD and player 2 uses the arrow keys. Press Enter
+to start or restart after finishing. With the boards, joystick 1 controls player 1
+and joystick 2 controls player 2. The ESP32 needs your Wi-Fi details. See the full
+test in [docs/hardware_test.md](docs/hardware_test.md).

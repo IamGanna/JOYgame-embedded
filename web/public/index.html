@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JOY Racing</title>
+  <style>
+    :root { color-scheme: light; --ink: #161616; --paper: #fff; --accent: #e4002b; --line: #ccc; }
+    * { box-sizing: border-box; }
+    body { margin: 24px auto; padding: 0 20px; max-width: 1100px; color: var(--ink); background: var(--paper); font: 16px/1.5 "Helvetica Neue", Arial, sans-serif; }
+    h1 { margin-bottom: 8px; font-size: 28px; }
+    p { margin: 8px 0 16px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+    label { display: grid; gap: 4px; }
+    input, button { font: inherit; padding: 7px 10px; }
+    input { width: 160px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    #phase { font-size: 22px; font-weight: 700; }
+    canvas { display: block; width: 100%; max-width: 800px; height: auto; border: 1px solid var(--line); }
+    .table-scroll { overflow-x: auto; margin-top: 16px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+    #result { overflow-wrap: anywhere; }
+    @media (max-width: 500px) { body { margin-top: 12px; padding: 0 12px; } h1 { font-size: 24px; } }
+  </style>
+  <script defer src="/track.js"></script>
+  <script defer src="/game.js"></script>
+  <script defer src="/controller.js"></script>
+  <script defer src="/race.js"></script>
+</head>
+<body>
+  <h1>JOY Racing</h1>
+  <p>Two players, three laps. Race on the shared track using joysticks or the keyboard.</p>
+  <p>Player 1 (red): W accelerates, S brakes or reverses, A/D steer. Player 2 (black): arrow keys.
+    Enter starts or restarts. Coast while steering with a joystick. Drive clockwise through gates 1, 2, 3, then FINISH. Complete three laps.</p>
+  <div class="controls">
+    <label>Player 1 name <input id="name1" value="Player 1" maxlength="40" required></label>
+    <label>Player 2 name <input id="name2" value="Player 2" maxlength="40" required></label>
+    <button id="start" type="button">Start race</button>
+    <button id="reset" type="button">Reset race</button>
+    <button id="save" type="button" disabled>Save result</button>
+  </div>
+  <p id="phase" role="status">READY</p>
+  <p id="connection">Checking hardware connection</p>
+  <canvas id="track" width="800" height="600" aria-label="Shared racing track. Player values are listed in the table below."></canvas>
+  <div class="table-scroll">
+    <table>
+      <caption>Live simulation values. All times are seconds; speed is track units per second.</caption>
+      <thead><tr><th>Player</th><th>Rank</th><th>Laps</th><th>Next gate</th><th>Speed</th><th>Race time</th><th>Lap time</th><th>Best lap</th><th>Finish</th><th>Collision</th></tr></thead>
+      <tbody id="players"></tbody>
+    </table>
+  </div>
+  <p id="result" role="status">Results are saved only when you choose Save result. Racing works without Supabase.</p>
+  <p>The race pauses while this tab is hidden. Keep only one game tab active to control the hardware.</p>
+</body>
+</html>
