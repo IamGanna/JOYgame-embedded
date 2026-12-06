@@ -203,6 +203,24 @@ test('new results, retries, concurrent retries and conflicts use the mocked stor
   assert.deepEqual(await response.json(), { error: 'RESULT_CONFLICT' });
 });
 
+test('a version 1 result can be saved and retried with the original stored payload', async (t) => {
+  const legacy = { ...result(), rulesVersion: 1, elapsedTime: 63 };
+  let stored;
+  const request = await start(t, { store: { saveResult: async (value) => {
+    if (stored) {
+      assert.deepEqual(value, stored);
+      return { duplicate: true };
+    }
+    stored = value;
+    return { duplicate: false };
+  } } });
+  assert.equal((await request('/results', postResult(legacy))).status, 201);
+  assert.deepEqual(stored, legacy);
+  const retry = await request('/results', postResult(legacy));
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), { raceId: legacy.raceId, duplicate: true });
+});
+
 test('bad results are rejected before storage, including JSON errors and size limits', async (t) => {
   const request = await start(t, { store: { saveResult: () => assert.fail('invalid result reached storage') } });
   assert.equal((await request('/results', postResult({}))).status, 400);

@@ -28,10 +28,18 @@ test('valid result normalizes names and IDs, including an unfinished player', ()
   assert.equal(value.players[1].finishTime, null);
   assert.equal(value.untrustedExtra, undefined);
 });
+
+test('version 1 ends at the winner and leaves the other player unfinished', () => {
+  const result = { ...sample(), rulesVersion: 1, elapsedTime: 63 };
+  assert.deepEqual(validateResult(result), result);
+  assert.throws(() => validateResult({ ...result, elapsedTime: 93 }), /Invalid race result/);
+  assert.throws(() => validateResult({ ...bothFinished(), rulesVersion: 1 }), /Invalid race result/);
+});
+
 for (const [name, change] of [
   ['bad race id', (r) => { r.raceId = 'not-a-uuid'; }],
   ['other track', (r) => { r.trackId = 'another-track'; }],
-  ['other rules', (r) => { r.rulesVersion = 1; }],
+  ['other rules', (r) => { r.rulesVersion = 3; }],
   ['missing winner', (r) => { r.winner = null; }],
   ['wrong winner', (r) => { r.winner = 2; }],
   ['infinite time', (r) => { r.elapsedTime = Infinity; }],

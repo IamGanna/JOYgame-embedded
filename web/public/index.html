@@ -14,53 +14,58 @@
 <body>
   <main class="race">
     <h1 class="sr-only">JOY Racing · Dirt Circuit</h1>
-    <canvas id="track" width="800" height="600" tabindex="0" aria-label="Dirt Circuit racing track"></canvas>
+    <div class="playfield">
+      <canvas id="track" width="800" height="600" tabindex="0" aria-label="Dirt Circuit racing track"></canvas>
 
-    <div class="menu-control">
-      <button id="open-menu" class="menu-toggle" type="button" aria-label="Open race menu"
-        aria-haspopup="dialog" aria-controls="race-menu" aria-expanded="false">
-        <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
-      </button>
-      <p id="save-alert" class="save-alert" role="status" hidden>Open the menu to retry saving</p>
-    </div>
-
-    <div id="board-status" class="board-status" data-connected="false">
-      <span class="board-dot" aria-hidden="true"></span>
-      <span>STM32</span>
-      <strong id="connection" role="status">Checking</strong>
-    </div>
-
-    <time id="race-time" class="race-timer" role="timer" aria-label="Race time" hidden>00:00.00</time>
-
-    <div id="race-call" class="race-call" data-stage="ready">
-      <p id="phase" role="status">Ready</p>
-      <p id="race-prompt">Press a joystick to start</p>
-      <p id="finish-clock" role="timer" hidden></p>
-    </div>
-
-    <section class="player-card player-one" aria-label="Player 1 race status">
-      <div class="player-heading">
-        <span class="player-number" aria-hidden="true">01</span>
-        <h2 id="driver1">Player 1</h2>
-        <span id="position1" class="player-rank" aria-label="Position">1st</span>
+      <div class="menu-control">
+        <button id="open-menu" class="menu-toggle" type="button" aria-label="Open race menu"
+          aria-haspopup="dialog" aria-controls="race-menu" aria-expanded="false">
+          <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+        </button>
+        <p id="save-alert" class="save-alert" role="status" hidden>Open the menu to retry saving</p>
       </div>
-      <dl class="player-stats">
-        <div><dt>Laps</dt><dd id="laps1">0 / 3</dd></div>
-        <div id="result1" hidden><dt>Finish</dt><dd id="finish1"></dd></div>
-      </dl>
-    </section>
 
-    <section class="player-card player-two" aria-label="Player 2 race status">
-      <div class="player-heading">
-        <span class="player-number" aria-hidden="true">02</span>
-        <h2 id="driver2">Player 2</h2>
-        <span id="position2" class="player-rank" aria-label="Position">2nd</span>
+      <div id="board-status" class="board-status" data-connected="false">
+        <span class="board-dot" aria-hidden="true"></span>
+        <span>STM32</span>
+        <strong id="connection" role="status">Checking</strong>
       </div>
-      <dl class="player-stats">
-        <div><dt>Laps</dt><dd id="laps2">0 / 3</dd></div>
-        <div id="result2" hidden><dt>Finish</dt><dd id="finish2"></dd></div>
-      </dl>
-    </section>
+
+      <time id="race-time" class="race-timer" role="timer" aria-label="Race time" hidden>00:00.00</time>
+
+      <div id="race-call" class="race-call" data-stage="ready">
+        <p id="phase" role="status">Ready</p>
+        <button id="start-race" class="start-race" type="button">Start race</button>
+        <p id="race-prompt" hidden>Or press either joystick.</p>
+        <p id="finish-clock" role="timer" hidden></p>
+      </div>
+    </div>
+
+    <div class="player-hud">
+      <section class="player-card player-one" aria-label="Player 1 race status">
+        <div class="player-heading">
+          <span class="player-number" aria-hidden="true">01</span>
+          <h2 id="driver1">Player 1</h2>
+          <span id="position1" class="player-rank" aria-label="Position">1st</span>
+        </div>
+        <dl class="player-stats">
+          <div><dt>Laps</dt><dd id="laps1">0 / 3</dd></div>
+          <div id="result1" hidden><dt>Finish</dt><dd id="finish1"></dd></div>
+        </dl>
+      </section>
+
+      <section class="player-card player-two" aria-label="Player 2 race status">
+        <div class="player-heading">
+          <span class="player-number" aria-hidden="true">02</span>
+          <h2 id="driver2">Player 2</h2>
+          <span id="position2" class="player-rank" aria-label="Position">2nd</span>
+        </div>
+        <dl class="player-stats">
+          <div><dt>Laps</dt><dd id="laps2">0 / 3</dd></div>
+          <div id="result2" hidden><dt>Finish</dt><dd id="finish2"></dd></div>
+        </dl>
+      </section>
+    </div>
   </main>
 
   <dialog id="race-menu" class="race-menu" aria-labelledby="menu-title">
@@ -100,7 +105,7 @@
     <details class="drawer-section control-guide">
       <summary>Controls and course</summary>
       <p>Press either joystick to start. Push up to accelerate, down to brake or reverse, and left or right to steer while coasting.</p>
-      <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> for Player 1. Arrow keys for Player 2. <kbd>Enter</kbd> starts a race from the track.</p>
+      <p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> for Player 1. Arrow keys for Player 2. Choose Start race or press <kbd>Enter</kbd> from the track.</p>
       <p>Pass gates <strong>1</strong>, <strong>2</strong>, and <strong>3</strong>, then cross the finish line. The race pauses when this tab is hidden.</p>
     </details>
   </dialog>

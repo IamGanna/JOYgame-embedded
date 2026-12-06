@@ -233,14 +233,16 @@ Origin is the top left. `x` increases right, `y` down. Heading 0 faces right;
 `Math.PI / 2` faces down. Use `cos(angle)` and `sin(angle)` for the heading vector.
 Scale the whole drawing uniformly to fit the screen. Do not scale simulation data.
 
-The result API currently accepts `lab-loop-v1`, rules version 2. Changing
+The result API accepts `lab-loop-v1` with the current rules version (2) and
+keeps accepting version 1 results from tabs left open during an update. Changing
 playable geometry, starts, or gates requires a new `TRACK.id` in `web/game/track.js`.
 Changing physics or race rules requires a new `RULES_VERSION` in `web/game/game.js`,
 also exposed as `RacingGame.RULES_VERSION`. Apply the `002` database migration
 before deploying a rules version above 1. Rendering-only changes such as colors
 or uniform display scaling do not require a new version.
 
-Result validation and leaderboard filtering both use those same shared constants.
+Result validation and leaderboard filtering both use the shared track and
+current rules version.
 The leaderboard selects only the active track and rules version before ordering
 and limiting results. Historical records stay in the database but are not mixed
 into the active leaderboard. Custom tracks passed only to `createGame()` remain

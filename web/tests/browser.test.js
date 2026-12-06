@@ -40,6 +40,7 @@ function harness({ reportFailures = 0, responses = [503, 201] } = {}) {
   const commands = [], savedBodies = [], backgroundErrors = [];
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const context = vm.createContext({ console: { ...console, error: (...args) => backgroundErrors.push(args) }, crypto: webcrypto, AbortSignal,
+    ResizeObserver: class { observe() {} },
     performance: { now: () => now },
     requestAnimationFrame: (callback) => { frame = callback; },
     setTimeout: (callback) => { timers.push(callback); },
@@ -213,6 +214,19 @@ test('the drawer traps start input, closes, and restores keyboard focus to its m
   assert.equal(h.activeElement, trigger);
   h.pressStart();
   assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
+});
+
+test('the start button begins the countdown after the menu closes and moves focus to the track', () => {
+  const h = harness();
+  h.element('open-menu').listeners.click();
+  h.element('close-menu').listeners.click();
+  const start = h.element('start-race');
+  assert.equal(start.hidden, false);
+  start.focus();
+  start.listeners.click?.();
+  assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
+  assert.equal(start.hidden, true);
+  assert.equal(h.activeElement, h.element('track'));
 });
 
 function driveToWinner(h) {

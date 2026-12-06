@@ -9,7 +9,7 @@ const close = (a, b) => Math.abs(a - b) < TIME_TOLERANCE;
 function validateResult(value) {
   const bad = () => { throw new TypeError('Invalid race result'); };
   if (!value || typeof value !== 'object' || typeof value.raceId !== 'string' || !UUID.test(value.raceId)
-    || value.trackId !== TRACK.id || value.rulesVersion !== RULES_VERSION
+    || value.trackId !== TRACK.id || ![1, RULES_VERSION].includes(value.rulesVersion)
     || ![1, 2].includes(value.winner) || !validTime(value.elapsedTime)
     || !Array.isArray(value.players) || value.players.length !== 2) bad();
   const players = value.players.map((p, i) => {
@@ -29,13 +29,17 @@ function validateResult(value) {
   });
   const [winner, second] = value.winner === 1 ? players : [players[1], players[0]];
   if (winner.finishTime === null) bad();
-  const deadline = winner.finishTime + FINISH_WINDOW_SECONDS;
-  if (second.finishTime !== null && (second.finishTime < winner.finishTime
-    || (second.finishTime === winner.finishTime && second.id < winner.id)
-    || second.finishTime > deadline + TIME_TOLERANCE)) bad();
-  if (!close(value.elapsedTime, second.finishTime ?? deadline)) bad();
+  if (value.rulesVersion === 1) {
+    if (second.finishTime !== null || !close(value.elapsedTime, winner.finishTime)) bad();
+  } else {
+    const deadline = winner.finishTime + FINISH_WINDOW_SECONDS;
+    if (second.finishTime !== null && (second.finishTime < winner.finishTime
+      || (second.finishTime === winner.finishTime && second.id < winner.id)
+      || second.finishTime > deadline + TIME_TOLERANCE)) bad();
+    if (!close(value.elapsedTime, second.finishTime ?? deadline)) bad();
+  }
   // Fixed key order and normalized names/UUID make retries compare consistently.
-  return { raceId: value.raceId.toLowerCase(), trackId: value.trackId, rulesVersion: RULES_VERSION,
+  return { raceId: value.raceId.toLowerCase(), trackId: value.trackId, rulesVersion: value.rulesVersion,
     winner: value.winner, elapsedTime: value.elapsedTime, players };
 }
 module.exports = { validateResult };

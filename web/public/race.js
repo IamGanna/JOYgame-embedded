@@ -20,6 +20,7 @@
   const historyList = byId('race-history');
   const raceCall = byId('race-call');
   const phase = byId('phase');
+  const startButton = byId('start-race');
   const racePrompt = byId('race-prompt');
   const finishClock = byId('finish-clock');
   const raceClock = byId('race-time');
@@ -83,6 +84,7 @@
   }
 
   names.forEach((input, index) => input.addEventListener('input', () => nameError(input, index, '')));
+  startButton.addEventListener('click', start);
   openButton.addEventListener('click', openMenu);
   closeButton.addEventListener('click', () => menu.close());
   menu.addEventListener('close', () => {
@@ -452,17 +454,16 @@
 
     const ongoing = state.phase === 'PLAYING';
     const winner = state.winner !== null;
-    let stage, title, prompt;
+    const canStart = state.phase === 'READY' || state.phase === 'FINISHED';
+    let stage, title;
     if (state.phase === 'READY') {
       stage = 'ready';
       title = 'Ready';
-      prompt = boardConnected ? 'Press a joystick to start' : 'Press Enter to start';
     } else if (state.phase === 'COUNTDOWN') {
       stage = title = String(Math.ceil(state.countdown - 1e-9));
     } else if (winner) {
       stage = ongoing ? 'winner' : 'finished';
       title = raceNames[state.winner - 1] + ' wins';
-      prompt = ongoing ? '' : boardConnected ? 'Press a joystick to race again' : 'Press Enter to race again';
     } else if (state.elapsedTime < 0.9) {
       stage = 'go';
       title = 'GO';
@@ -472,8 +473,10 @@
     }
     if (raceCall.dataset.stage !== stage) raceCall.dataset.stage = stage;
     setText(phase, title);
-    racePrompt.hidden = !prompt;
-    if (prompt) setText(racePrompt, prompt);
+    if (!canStart && document.activeElement === startButton) canvas.focus({ preventScroll: true });
+    startButton.hidden = !canStart;
+    if (canStart) setText(startButton, state.phase === 'READY' ? 'Start race' : 'Race again');
+    racePrompt.hidden = !canStart || !boardConnected;
     finishClock.hidden = !winner || !ongoing;
     if (winner && ongoing) setText(finishClock, Math.ceil(state.finishTimeRemaining) + ' s to finish');
     raceClock.hidden = state.phase === 'READY' || state.phase === 'COUNTDOWN';
@@ -555,10 +558,10 @@
     }
   }
 
-  window.addEventListener('resize', () => {
+  new ResizeObserver(() => {
     resizeTrack();
     draw(game.getGameState());
-  });
+  }).observe(canvas);
   resizeTrack();
   draw(game.getGameState());
   requestAnimationFrame(frame);

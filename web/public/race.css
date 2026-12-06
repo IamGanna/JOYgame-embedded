@@ -33,7 +33,10 @@ button:disabled, button[aria-disabled="true"] { cursor: default; }
   height: 100vh;
   height: 100dvh;
   isolation: isolate;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
+.playfield { position: relative; }
 #track {
   position: absolute;
   inset: 0;
@@ -42,7 +45,7 @@ button:disabled, button[aria-disabled="true"] { cursor: default; }
   height: 100%;
 }
 #track:focus-visible { outline-offset: -4px; }
-.menu-control, .board-status, .player-card, .race-timer, .race-call { position: absolute; }
+.menu-control, .board-status, .race-timer, .race-call { position: absolute; }
 .menu-control {
   top: var(--inset);
   left: var(--inset);
@@ -95,14 +98,20 @@ button:disabled, button[aria-disabled="true"] { cursor: default; }
   letter-spacing: .035em;
 }
 
+.player-hud {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 var(--inset) var(--inset);
+  background: #324630;
+}
 .player-card {
-  bottom: var(--inset);
-  width: min(225px, calc((100% - var(--inset) * 2 - 12px) / 2));
+  flex: 0 1 225px;
+  min-width: 0;
   padding: 10px 13px;
   --driver: #d4d9c9;
 }
-.player-one { left: var(--inset); --driver: #ff8f77; }
-.player-two { right: var(--inset); }
+.player-one { --driver: #ff8f77; }
 .player-heading {
   display: flex;
   align-items: center;
@@ -153,8 +162,18 @@ button:disabled, button[aria-disabled="true"] { cursor: default; }
 }
 #race-prompt, #finish-clock { margin-top: 4px; color: #f0e4cd; font-size: clamp(.8rem, 1.6vw, 1.05rem); }
 #finish-clock { color: var(--accent); font-variant-numeric: tabular-nums; }
+.start-race {
+  pointer-events: auto;
+  margin-top: 8px;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #26271f;
+  font-weight: 700;
+}
+.start-race:hover { background: #ffe1a6; }
 .race-call[data-stage="ready"] #phase { font: 700 .8rem/1.25 system-ui, sans-serif; color: var(--accent); }
-.race-call[data-stage="ready"] #race-prompt { margin-top: 5px; font: clamp(1.2rem, 3vw, 2.45rem)/1.12 var(--display); }
 .race-call[data-stage="3"] { background: #681f1be8; }
 .race-call[data-stage="2"] { background: #1b3e72e8; }
 .race-call:is([data-stage="1"], [data-stage="go"]) { background: #1d542be8; }
@@ -170,7 +189,6 @@ button:disabled, button[aria-disabled="true"] { cursor: default; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
 .race-menu {
   position: fixed;
   inset: 0 auto 0 0;

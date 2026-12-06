@@ -113,6 +113,10 @@ seconds after the winner. A player who times out has a null finish time. The rac
 elapsed time is the second finish time or the 30-second deadline. The game
 provides the values for the UI to submit.
 
+The server also accepts results from version 1 tabs left open during deployment.
+Those races end at the winner's finish time. The other player's finish time
+must be null. The server keeps version 1 on the saved result and on retries.
+
 201/200 returns `{ "raceId": "...", "duplicate": false }` (true for a retry).
 503 returns `{ "error": "STORAGE_UNAVAILABLE" }`. The server does not pretend to
 persist results in memory, queue offline races, or silently discard them. Keep the
