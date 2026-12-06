@@ -51,6 +51,20 @@ function createSupabase({ env = process.env, fetchImpl = fetch, timeoutMs = 5000
     if (!Array.isArray(data)) throw new StorageError('STORAGE_UNAVAILABLE');
     return data;
   }
-  return { configured, saveResult, getLeaderboard };
+  async function getHistory(limit = 20) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid history limit');
+    const query = new URLSearchParams({
+      select: 'id,completed_at,winner,race_players(player_id,name,finish_time)',
+      order: 'completed_at.desc,id.asc', 'race_players.order': 'player_id.asc', limit: String(limit),
+    });
+    const data = await request(`races?${query}`);
+    if (!Array.isArray(data) || data.some((race) => !Array.isArray(race?.race_players))) {
+      throw new StorageError('STORAGE_UNAVAILABLE');
+    }
+    return data.map((race) => ({ raceId: race.id, completedAt: race.completed_at, winner: race.winner,
+      players: race.race_players.map((p) => ({ id: p.player_id, name: p.name, finishTime: p.finish_time })),
+    }));
+  }
+  return { configured, saveResult, getLeaderboard, getHistory };
 }
 module.exports = { createSupabase, StorageError };

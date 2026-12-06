@@ -53,10 +53,8 @@ Write "pass" or "fail" in the Result column.
 
 # Full Test: Boards and Web Page
 
-This test checks the whole racing game: each joystick controls its own car, and
-the LED and buzzer react to completed laps and the end of the race. These are
-manual checks to perform; physical hardware operation has not been verified by
-the automated tests.
+Use this test to verify two independent joysticks, countdown lights, start and
+winner sounds, and automatic saving on Render. Record the physical results here.
 
 | Part | Code |
 |------|------|
@@ -76,59 +74,56 @@ the automated tests.
 - 3 jumper wires between the boards. See "Board to website link" in [wire.md](wire.md).
 - STM32CubeIDE.
 - Arduino IDE with the "esp32 by Espressif Systems" board package.
-- Node.js (runs the server).
-- A 2.4 GHz Wi-Fi network, for example a phone hotspot. The PC and the ESP32 must both be able to reach each other on it.
+- A laptop and a 2.4 GHz Wi-Fi network with Internet access for the ESP32.
+- The deployed Render URL and operator login, plus the board's hardware token
+  and the issuing root certificate for the Render hostname.
 
 ## Steps
 
 1. Unplug both boards. Connect the 3 wires, then plug both boards in.
-2. Connect the PC to the Wi-Fi network.
-3. In a terminal, run `ipconfig`. Find "IPv4 Address" under the Wi-Fi adapter. This is your PC's address on the network. It can change when you reconnect.
-4. In `esp32/bridge/`, copy `secrets.example.h` to `secrets.h`. Put in the Wi-Fi name, the password and your PC's address.
-5. In the `web/` folder, run `node server.js`. If Windows asks about the firewall, allow both private and public networks.
-6. Open `esp32/bridge/bridge.ino` in Arduino IDE. In Tools > Board, choose "ESP32S3 Dev Module". In Tools > Port, choose the ESP32's COM port. If the cable is in the ESP32-S3's own USB port (not one labelled UART or COM), set Tools > USB CDC On Boot to "Enabled".
-7. Click Upload.
-8. In STM32CubeIDE, click Run to upload the STM32 code.
-9. Open http://localhost:3000 in a browser on the PC.
-10. To see the messages, open a serial monitor on the STM32's COM port at 115200 baud.
+2. Prepare the [Render service and Supabase](database.md#production-access-and-hardware-coordination).
+3. Copy `esp32/bridge/secrets.example.h` to `secrets.h`. Set the Wi-Fi name and
+   password, the HTTPS URL ending in `/data`, the hardware token, and the root certificate.
+4. Open `esp32/bridge/bridge.ino` in Arduino IDE. Choose **ESP32S3 Dev Module**,
+   select the ESP32 COM port, and upload. Enable **USB CDC On Boot** if you use
+   the ESP32-S3 native USB port for serial output.
+5. Upload the STM32 firmware from STM32CubeIDE.
+6. Open the Render HTTPS site on the laptop, sign in, and wait for the board
+   status to show Connected. The STM32's USB serial monitor runs at 115200 baud.
 
-To check the server and the rules without any board, run `node --test` in the `web/`
-folder. You can also play with the keyboard: WASD for player 1, arrow keys for
-player 2, and Enter to start or restart after finishing. No database credentials
-are needed to race locally.
+For a local bench check, start `node server.js` in `web/` and use the laptop's
+LAN address, such as `http://192.168.1.10:3000/data`, in the ESP32 configuration.
+The laptop and bridge need to reach each other on the LAN. Open
+`http://localhost:3000` on the laptop. The local bench check can run without
+Supabase and does not replace the Render check. Run `node --test` in `web/` for
+automated checks. Keyboard control uses WASD, arrow keys, and Enter.
 
 ## What to check
 
 | Where | Pass if | Result |
 |-------|---------|--------|
-| Web page | The page shows JOY Racing and "Hardware connected" | |
-| Press either joystick after the page connects | The LED turns blue. The page counts down from 3, then both cars can move | |
+| Web page | The Render page shows a connected board after fresh STM32 input arrives | |
+| Press either joystick after the page connects | The LED lights red at 3, blue at 2, and green at 1. The buzzer sounds once at GO | |
 | Push joystick 1, then joystick 2 | Each controls only its assigned player (1, then 2) | |
 | Push UP, then let go and push LEFT or RIGHT | The car accelerates, then coasts while steering | |
 | Hold DOWN | The car brakes to a stop, then reverses | |
 | Return to CENTER | Input becomes neutral and the car gradually slows | |
 | Hit a wall or the other car | The car slows and stays on the road; the race continues | |
 | Cross FINISH before gates 1, 2, and 3 | No lap is awarded | |
-| Complete a non-winning lap, then let the updated PLAY score reach the board | Lap count increases, with a green flash and one short beep | |
-| Complete three valid laps | The page shows the winner. The LED turns red, with three beeps | |
+| Complete a non-winning lap | The lap count increases. The buzzer stays quiet | |
+| Complete three valid laps | The page shows the winner and the buzzer sounds once. The other car can finish within 30 seconds | |
+| Complete the race, then reload the site | History contains one result with the winner and each finish time. A player who timed out shows Did not finish | |
 | Press either joystick after finishing | A new countdown starts and lap/timing state resets | |
-| Disconnect the bridge while accelerating | Hardware input becomes neutral after the stale-input timeout | |
-
-The winning lap uses OVER and the end-of-race signal directly. The shared LED and
-buzzer report total lap changes, not separate player events. Two laps completed
-before one board reply can produce a single flash/beep. The firmware waits while
-playing sounds, so check joystick responsiveness and restart timing on the boards.
-Do not mark those checks complete from the Node tests alone.
+| Disconnect, then reconnect the bridge | Board status changes, input goes neutral, and a fresh press works after reconnect | |
 
 The page uses fixed assignments and the wiring's default directions. It does not
 run a calibration wizard. If a direction is wrong, check joystick orientation,
 wiring, and the positions reported by `/state`. The controller supports calibrated
 mappings for a future frontend; see [game-interface.md](game-interface.md).
 
-The current protocol sends one direction at a time, so a joystick cannot accelerate
-and steer simultaneously. For protected public hosting, coordinate HTTPS and the
-hardware gateway with the team; see [database.md](database.md). Local tests keep
-using the existing firmware and `/data` endpoint.
+The joysticks report one direction at a time. To turn, build speed and then steer
+while coasting. Check responsiveness on the actual demo Wi-Fi. A bench test
+against localhost does not establish Render timing.
 
 The earlier live Supabase smoke check saved one completed race and found it in the
 leaderboard; it did not use or verify these physical modules. Automated database
@@ -143,7 +138,9 @@ The STM32 serial monitor shows what went wrong:
 |---------|--------------|
 | `no reply from ESP32` | TX and RX are swapped, a wire is loose, GND is not connected, or the ESP32 has no power |
 | `NO WIFI` | Wrong name or password, or the Wi-Fi is 5 GHz |
-| `NO SERVER` | The server is not running, the PC's address is wrong, or the firewall blocks Node.js |
+| `NO TIME` | The ESP32 is waiting for Internet time before checking the HTTPS certificate |
+| `BAD CONFIG` | Check the URL and the HTTPS token and root-certificate settings |
+| `NO SERVER` | Check the URL, Render service, root certificate, and hardware token. For LAN testing also check the laptop address and firewall |
 | `ERROR` | The server got a message it does not know. A loose wire can damage the message |
 | `NOT FOUND` | `SERVER_URL` does not end with `/data` |
 

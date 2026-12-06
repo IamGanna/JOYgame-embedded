@@ -8,7 +8,7 @@ const { validateResult } = require('./backend/results.js');
 const { createSupabase } = require('./backend/supabase.js');
 
 const VALID_MESSAGE = /^JOY(:(UP|DOWN|LEFT|RIGHT|CENTER|PRESS)){2}$/;
-const VALID_STATE = /^(READY|(PLAY|OVER):\d{1,3})$/;
+const VALID_STATE = /^(?:READY|(?:PLAY|OVER):\d{1,3}|RACE:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:(?:[123]|GO|WIN[12]|END[12]))$/;
 const FILES = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/race.js': ['public/race.js', 'text/javascript; charset=utf-8'],
@@ -83,7 +83,7 @@ function createServer({ env = process.env, store = createSupabase({ env }), now 
   const positions = ['CENTER', 'CENTER'];
   const directions = [null, null]; // Retained for /state response compatibility.
   const presses = [0, 0];
-  let lastMessageAt = null, gameState = 'READY';
+  let lastMessageAt = null, gameState = 'READY', lastCommandAt = null;
 
   function json(res, status, value) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(value));
@@ -153,12 +153,16 @@ function createServer({ env = process.env, store = createSupabase({ env }), now 
           else if (position !== 'CENTER') directions[i] = position;
         });
         lastMessageAt = now();
-        return res.end(`${gameState}\n`);
+        const stage = lastCommandAt !== null && lastMessageAt - lastCommandAt < 5000 ? gameState : 'READY';
+        const reply = `${stage}\n`;
+        res.setHeader('Content-Length', Buffer.byteLength(reply));
+        return res.end(reply);
       }
       if (route === 'POST /command') {
         const message = await readBody(req, 64);
         if (!message || !VALID_STATE.test(message)) return res.writeHead(400).end('ERROR\n');
         gameState = message;
+        lastCommandAt = now();
         if (message === 'PLAY:0' || message === 'READY') directions.fill(null);
         return res.end('OK\n');
       }
@@ -174,12 +178,15 @@ function createServer({ env = process.env, store = createSupabase({ env }), now 
         const saved = await store.saveResult(result);
         return json(res, saved.duplicate ? 200 : 201, { raceId: result.raceId, ...saved });
       }
-      if (route === 'GET /leaderboard') {
-        const raw = url.searchParams.get('limit') ?? '10';
-        if (!/^\d{1,3}$/.test(raw) || Number(raw) < 1 || Number(raw) > 100) {
+      if (route === 'GET /leaderboard' || route === 'GET /history') {
+        const history = route === 'GET /history';
+        const raw = url.searchParams.get('limit') ?? (history ? '20' : '10');
+        const limit = Number(raw);
+        if (!/^\d{1,3}$/.test(raw) || limit < 1 || limit > 100) {
           return json(res, 400, { error: 'INVALID_LIMIT' });
         }
-        return json(res, 200, { entries: await store.getLeaderboard(Number(raw)) });
+        const entries = history ? await store.getHistory(limit) : await store.getLeaderboard(limit);
+        return json(res, 200, { entries });
       }
       return res.writeHead(404).end('NOT FOUND\n');
     } catch (error) {

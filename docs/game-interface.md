@@ -1,16 +1,14 @@
 # Racing integration contract
 
-The main `/` page runs the two-player racing game. Its simple renderer consumes
-the shared game modules and can be replaced by the frontend teammate. The old
+The main `/` page runs the two-player rally game and shows saved race history.
+The renderer uses the shared road boundaries, checkpoints, and car state. The old
 `/race-test` link redirects to `/`. No packages need to be installed.
 
 ## Frontend ownership
 
-The current page is a functional prototype. The frontend teammate can change
-`web/public/index.html` (markup and styles) and the rendering/input bindings in
-`web/public/race.js`. Keep the game loop, input cleanup, and API error handling when
-replacing the prototype. The existing script expects its named controls and
-canvas to exist; update those bindings together if the markup changes.
+The frontend uses `web/public/index.html`, `web/public/race.css`, and
+`web/public/race.js`. Keep markup and browser bindings in sync if a control or
+canvas ID changes.
 
 `web/game/game.js`, `web/game/track.js`, and `web/game/controller.js` remain shared
 logic owned by the game/backend developer. Draw snapshots instead of recalculating movement,
@@ -35,8 +33,8 @@ node --test
 ```
 
 Open `http://localhost:3000/`. Supabase and authentication are optional
-locally. Save result returns `503 STORAGE_UNAVAILABLE` without database settings;
-the race remains playable. Configure persistence using [database.md](database.md).
+locally. Without database settings, the automatic save reports storage unavailable
+and racing still works. Configure persistence using [database.md](database.md).
 
 Keep only one game tab active. Tabs share the hardware state and `/command`.
 This server supports one local two-player game, not separate rooms
@@ -128,7 +126,7 @@ Production assets require the same operator authentication as the page.
 | `game.getGameState()` | Returns a new snapshot. Changing it does not change the game. |
 | `game.resetGame()` | Clears cars, timing, progress, and winner; returns a READY snapshot. |
 | `game.getRaceResult(raceId, names)` | Builds a submission from FINISHED state. Throws earlier. Names default to Player 1 and Player 2. |
-| `RacingGame.hardwareCommand(state)` | Returns READY, PLAY:totalLaps, or OVER:totalLaps. |
+| `RacingGame.hardwareCommand(state, raceId)` | Returns `READY` or the current [board stage](protocol.md#website-to-board). |
 
 Inputs contain `throttle` and `brake` as numbers 0 or 1; `steer` is a number from
 -1 (left) to +1 (right). Missing/invalid controls are neutral. Steering is clamped.
@@ -144,9 +142,10 @@ time, excludes the countdown, and is not a trusted real-world stopwatch.
 Pass gate 1, 2, 3, then gate 0 in the forward direction for each valid lap. Crossing
 the finish early, driving backwards across a gate, or skipping a gate earns no
 lap. Gate crossings use the car center. They are interpolated within a simulation
-step for lap timing. The first third-lap finish ends the race immediately. The
-loser remains unfinished and has a null finish time. If both finish in the same
-step, the earlier crossing wins; an exact tie uses the lower player ID.
+step for lap timing. The first third-lap finish decides the winner. That car
+stops and lets the other car pass while the second player gets up to 30 seconds
+to finish. An exact crossing-time tie uses the lower player ID. A player who times
+out keeps a null finish time and appears as Did not finish.
 
 Cars collide as circles. A wall hit restores the previous valid position and
 reduces speed to one quarter. Car-to-car hits separate cars and halve their speeds.
@@ -161,11 +160,12 @@ Example just after the countdown (numbers rounded here for readability):
 {
   "phase": "PLAYING",
   "trackId": "lab-loop-v1",
-  "rulesVersion": 1,
+  "rulesVersion": 2,
   "lapsToWin": 3,
   "countdown": 0,
   "elapsedTime": 0,
   "winner": null,
+  "finishTimeRemaining": null,
   "players": [
     {
       "id": 1, "x": 340, "y": 100, "angle": 0, "speed": 0, "radius": 12,
@@ -187,16 +187,18 @@ Example just after the countdown (numbers rounded here for readability):
 }
 ```
 
-Phases are `READY`, `COUNTDOWN`, `PLAYING`, `FINISHED`. `winner` is null until
-finished, then player ID 1 or 2. Players remain in ID order, not ranking order.
+Phases are `READY`, `COUNTDOWN`, `PLAYING`, `FINISHED`. The winner appears while
+`PLAYING` as soon as the first car finishes. `finishTimeRemaining` is the number
+of seconds left for the other driver, or null outside that window. `FINISHED`
+means both cars finished or the window expired. Players remain in ID order.
 `position` is rank 1 or 2. Ranking uses completed laps, ordered checkpoint progress,
 then distance to the next gate center. It is a simple estimate between gates;
 winner determination always uses the finish crossing, never this estimate.
 
 All time fields use seconds. Best/finish times are null until available.
 `currentLap` stays at 3 after finishing. `checkpointProgress` is the number of
-non-finish gates passed this lap. It resets after a lap. `currentLapTime` also
-resets at a finish crossing, including the winning crossing. `collided` means a
+non-finish gates passed this lap. It resets after a lap. `currentLapTime` resets
+after intermediate laps and keeps the last lap's duration for finishers. `collided` means a
 collision occurred during the last update; it is suitable for temporary feedback.
 
 ## Shared track geometry
@@ -231,13 +233,16 @@ Origin is the top left. `x` increases right, `y` down. Heading 0 faces right;
 `Math.PI / 2` faces down. Use `cos(angle)` and `sin(angle)` for the heading vector.
 Scale the whole drawing uniformly to fit the screen. Do not scale simulation data.
 
-The result API currently accepts only `lab-loop-v1`, rules version 1. Changing
+The result API accepts `lab-loop-v1` with the current rules version (2) and
+keeps accepting version 1 results from tabs left open during an update. Changing
 playable geometry, starts, or gates requires a new `TRACK.id` in `web/game/track.js`.
 Changing physics or race rules requires a new `RULES_VERSION` in `web/game/game.js`,
-also exposed as `RacingGame.RULES_VERSION`. Rendering-only changes such as colors
+also exposed as `RacingGame.RULES_VERSION`. Apply the `002` database migration
+before deploying a rules version above 1. Rendering-only changes such as colors
 or uniform display scaling do not require a new version.
 
-Result validation and leaderboard filtering both use those same shared constants.
+Result validation and leaderboard filtering both use the shared track and
+current rules version.
 The leaderboard selects only the active track and rules version before ordering
 and limiting results. Historical records stay in the database but are not mixed
 into the active leaderboard. Custom tracks passed only to `createGame()` remain
@@ -310,7 +315,7 @@ changes. This implementation does not change firmware or add such messages.
 ```js
 let previous = null;
 function frame(now) {
-  const inputs = controller.getInputs(now); // Expire stale hardware first.
+  const inputs = controller.getInputs(performance.now()); // Match the polling clock.
   if (controller.consumeStart()) {
     const phase = game.getGameState().phase;
     if (phase === 'READY' || phase === 'FINISHED') {
@@ -321,7 +326,7 @@ function frame(now) {
   }
   const dt = previous === null ? 0 : (now - previous) / 1000;
   previous = now;
-  const state = game.updateGame(dt, inputs);
+  const state = game.updateGame(document.hidden ? 0 : dt, inputs);
   render(track, state); // Teammate implements rendering, not game rules.
   requestAnimationFrame(frame);
 }
@@ -332,21 +337,26 @@ Add key listeners, polling, blur handling, and visibility handling. On tab
 visibility change, clear input and set `previous = null`; the next frame should
 not advance hidden time. See `web/public/race.js` for a complete working example.
 
-Send `RacingGame.hardwareCommand(state)` to `/command` when it changes. Use serial
-requests and retry failures; a delayed old command must not overwrite a new one.
-An occasional repeat allows recovery after server restart. These network operations
-must not block the frame loop. READY resets are now accepted by `/command`.
+Send `RacingGame.hardwareCommand(state, raceId)` to `/command` when it changes in the
+visible tab. Pause reports while hidden and resend the current command on return.
+Send one request at a time and retry failures. An occasional repeat allows
+recovery after server restart. Keep reporting separate from the frame loop.
+`/command` accepts `READY` to reset the board display.
 
 The server serves the page and `/race.js` in development and production. Production
 requires operator authentication; see [database.md](database.md).
 
-At FINISHED, capture `game.getRaceResult(raceId, names)` and POST it as JSON to
+Before starting, check that each trimmed player name has 1 to 40 characters and
+contains no invisible formatting or control characters. Show errors at the name
+field so the player can correct them before racing.
+
+At FINISHED, automatically capture `game.getRaceResult(raceId, names)` and POST it as JSON to
 `/results`. A UUID identifies one race, not a player. Use `crypto.randomUUID()` on
 localhost or HTTPS; the racing page has a `getRandomValues()` fallback for LAN HTTP.
 Keep the identical ID and payload when retrying. Generate a new ID only for a new
 race. Render player names with `textContent`, not `innerHTML`.
 
-## Saving results and reading the leaderboard
+## Saving results and reading history
 
 The frontend can call these functions from an async event handler with
 `try`/`catch`, and show any error without stopping the game loop:
@@ -364,12 +374,12 @@ async function saveRace(result) {
   return body; // { raceId, duplicate }
 }
 
-async function readLeaderboard(limit = 10) {
-  const response = await fetch(`/leaderboard?limit=${limit}`, {
+async function readHistory(limit = 20) {
+  const response = await fetch(`/history?limit=${limit}`, {
     signal: AbortSignal.timeout(7000),
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || 'LEADERBOARD_FAILED');
+  if (!response.ok) throw new Error(body.error || 'HISTORY_FAILED');
   return body.entries;
 }
 ```
@@ -378,17 +388,12 @@ Capture the result once at FINISHED, before resetting the game or changing names
 Retry that exact payload after a failed or timed-out save: the server may have
 saved it even if the reply was lost. A new save returns 201; an identical retry
 returns 200 with `duplicate: true`; conflicting contents for one ID return 409.
-Without database settings, both storage endpoints return 503. Do not refresh or
-reset an unsaved race if you still need to retry it; this prototype has no offline
-queue.
+Without database settings, the storage endpoints return 503. Keep the race page
+open until a pending result is saved or retried.
 
-Leaderboard limits are integers from 1 to 100. Entries contain `race_id`,
-`track_id`, `rules_version`, `completed_at`, `player_id`, `player_name`,
-`finish_time`, and `best_lap_time`. Only the active track/rules version is returned.
-The server returns them in finish-time order,
-then best lap, saved timestamp, and race ID. Render names as text. Names are
-display labels, not authenticated player accounts. The current prototype does
-not render a leaderboard; its final presentation belongs to the frontend teammate.
+History limits are integers from 1 to 100. Entries carry the race ID, save date,
+winner, both names, and both finish times. History includes older versions. The
+separate `/leaderboard` endpoint ranks finish times for the current track and rules.
 
 On the production site, browser requests use the operator authentication already
 established when opening the page. No Supabase key belongs in these functions.
@@ -402,13 +407,14 @@ established when opening the page. No Supabase key belongs in these functions.
    and the collision circles. Confirm cars stay on the road and separate.
 4. Cross FINISH before gate 1: no lap. Reverse over a gate: no progress. Drive
    gates 1, 2, 3, FINISH: one lap and a lap time.
-5. Complete three laps: the winner stops the race; the other car has no finish
-   time. Save result, retry it, and confirm there is one stored race.
+5. Complete three laps. Confirm the winner is announced immediately. Finish with
+   the other car within 30 seconds, then confirm both finish times in History.
+   Repeat and let the window expire to check Did not finish and automatic saving.
 6. Reset/restart: confirm progress, speed, timing, and winner clear.
 7. Disconnect hardware or stop the server: stale hardware goes neutral. Keyboard
    simulation remains usable. Switch away from the window: held keys clear.
-8. Without database credentials, Save result reports an error and the game still
-   restarts. Configure Supabase separately to verify actual persistence.
+8. Without database credentials, the automatic save shows an error and offers Retry.
+   With storage configured, retry a failed save and confirm a single history row.
 
 Automated tests exercise real simulation laps, collisions, input, browser script
 wiring, endpoint validation, production access, and mocked database requests.
