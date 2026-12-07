@@ -4,7 +4,7 @@
   const { TRACK } = RacingTrack;
   const game = RacingGame.createGame();
   const inputFreshnessMs = 1000;
-  const controller = RacingController.createController({ staleAfterMs: inputFreshnessMs });
+  let controller = RacingController.createController({ staleAfterMs: inputFreshnessMs });
   const byId = (id) => document.getElementById(id);
   const canvas = byId('track');
   const pen = canvas.getContext('2d');
@@ -33,6 +33,11 @@
   let hardwareAt = -Infinity, boardConnected = false, visibilityVersion = 0;
   let submittedRaceId = null, historyRequest = 0;
   const pendingSaves = new Map();
+  // Before the first race, the board learns who is player 1 and what each push of each joystick means.
+  const PUSHES = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+  const HOLD_MS = 200; // A push must last this long, so a short slip is not learned.
+  const calibration = { done: false, joystickOf: null, meanings: [{}, {}], lastPresses: null,
+    centered: false, held: null, heldSince: 0 };
 
   function setText(element, text) {
     if (element.textContent !== text) element.textContent = text;
@@ -64,6 +69,50 @@
     closeButton.focus();
   }
 
+  function calibrating(phaseName) {
+    return !calibration.done && boardConnected && phaseName === 'READY';
+  }
+
+  // The player being calibrated, and how many of their pushes are learned.
+  function calibrationStep() {
+    const player = Object.keys(calibration.meanings[0]).length < PUSHES.length ? 0 : 1;
+    return { player, learned: Object.keys(calibration.meanings[player]).length };
+  }
+
+  function calibrationText() {
+    if (!calibration.joystickOf) return 'Player 1: press your joystick';
+    const { player, learned } = calibrationStep();
+    return `Player ${player + 1}: ` + (calibration.centered ? `push ${PUSHES[learned]}` : 'let go of the joystick');
+  }
+
+  function calibrate(sample, now) {
+    const c = calibration;
+    if (!c.joystickOf) {
+      const pressed = c.lastPresses ? sample.presses.findIndex((count, i) => count > c.lastPresses[i]) : -1;
+      c.lastPresses = sample.presses;
+      if (pressed !== -1) c.joystickOf = [pressed, 1 - pressed];
+      return;
+    }
+    const { player, learned } = calibrationStep();
+    const position = sample.positions[c.joystickOf[player]];
+    if (position !== c.held) {
+      c.held = position;
+      c.heldSince = now;
+    }
+    if (now - c.heldSince < HOLD_MS) return;
+    if (position === 'CENTER') {
+      c.centered = true;
+    } else if (c.centered && position !== 'PRESS' && !c.meanings[player][position]) {
+      c.meanings[player][position] = PUSHES[learned];
+      c.centered = false;
+      if (Object.keys(c.meanings[1]).length === PUSHES.length) {
+        c.done = true;
+        controller = RacingController.createController({
+          staleAfterMs: inputFreshnessMs, joystickOf: c.joystickOf, meanings: c.meanings });
+      }
+    }
+  }
+
   function start() {
     if (!['READY', 'FINISHED'].includes(game.getGameState().phase)) return;
     if (!names.every((input, index) => {
@@ -77,6 +126,7 @@
       }
       return valid;
     })) return;
+    calibration.done = true; // Starting a race skips an unfinished calibration.
     game.resetGame();
     raceId = uuid();
     raceNames = names.map((input) => input.value.trim());
@@ -205,6 +255,7 @@
     if (menu.open) return;
     if (event.target.matches('input, textarea, select, summary')) return;
     if (event.target.matches('button') && ['Enter', 'Space'].includes(event.code)) return;
+    if (event.code === 'Enter' && calibrating(game.getGameState().phase)) calibration.done = true; // Enter skips it.
     if (controller.keyDown(event.code)) event.preventDefault();
   });
   document.addEventListener('keyup', (event) => controller.keyUp(event.code));
@@ -458,9 +509,9 @@
     let stage, title;
     if (state.phase === 'READY') {
       stage = 'ready';
-      title = 'Ready';
+      title = calibrating(state.phase) ? calibrationText() : 'Ready';
     } else if (state.phase === 'COUNTDOWN') {
-      stage = title = String(Math.ceil(state.countdown - 1e-9));
+      stage = title = String(RacingGame.countdownNumber(state));
     } else if (winner) {
       stage = ongoing ? 'winner' : 'finished';
       title = raceNames[state.winner - 1] + ' wins';
@@ -474,9 +525,9 @@
     if (raceCall.dataset.stage !== stage) raceCall.dataset.stage = stage;
     setText(phase, title);
     if (!canStart && document.activeElement === startButton) canvas.focus({ preventScroll: true });
-    startButton.hidden = !canStart;
+    startButton.hidden = !canStart || calibrating(state.phase); // A joystick press is needed now.
     if (canStart) setText(startButton, state.phase === 'READY' ? 'Start race' : 'Race again');
-    racePrompt.hidden = !canStart || !boardConnected;
+    racePrompt.hidden = !canStart || !boardConnected || calibrating(state.phase);
     finishClock.hidden = !winner || !ongoing;
     if (winner && ongoing) setText(finishClock, Math.ceil(state.finishTimeRemaining) + ' s to finish');
     raceClock.hidden = state.phase === 'READY' || state.phase === 'COUNTDOWN';
@@ -497,7 +548,8 @@
       const inputTime = performance.now(); // Match the clock used by the hardware poll.
       const inputs = controller.getInputs(inputTime);
       updateConnection(inputTime);
-      if (controller.consumeStart() && !menu.open) start();
+      // During calibration a joystick press chooses player 1 instead of starting.
+      if (controller.consumeStart() && !menu.open && !calibrating(game.getGameState().phase)) start();
       const delta = lastFrame === null ? 0 : (now - lastFrame) / 1000;
       lastFrame = now;
       const state = game.updateGame(delta, inputs);
@@ -521,8 +573,10 @@
       const sample = await response.json();
       if (version !== visibilityVersion) return;
       const now = performance.now();
-      hardwareAt = controller.acceptHardware(sample, now) ? now - sample.ageMs : -Infinity;
+      const accepted = controller.acceptHardware(sample, now);
+      hardwareAt = accepted ? now - sample.ageMs : -Infinity;
       updateConnection(now);
+      if (accepted && calibrating(game.getGameState().phase)) calibrate(sample, now);
     } catch {
       if (version !== visibilityVersion) return;
       controller.disconnect();

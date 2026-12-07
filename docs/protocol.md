@@ -8,7 +8,8 @@ site certificate, and sends the configured `X-Hardware-Token`.
 ## Board to website
 
 The board sends `JOY:<joystick 1>:<joystick 2>`, for example `JOY:UP:LEFT`.
-The site assigns joystick 1 to player 1 and joystick 2 to player 2.
+Before the first race, the page asks which joystick is player 1 and learns each
+joystick's directions. See [game-interface.md](game-interface.md#controller-interface).
 
 | Position | Racing control |
 | --- | --- |
@@ -31,14 +32,14 @@ the buzzer.
 | Reply | Physical feedback |
 | --- | --- |
 | `READY` | LED off |
-| `RACE:<race-id>:3` | Red |
-| `RACE:<race-id>:2` | Blue |
-| `RACE:<race-id>:1` | Green |
-| `RACE:<race-id>:GO` | Green and one start beep |
+| `RACE:<race-id>:3` | Red, blinking, and one short beep |
+| `RACE:<race-id>:2` | Blue, blinking, and one short beep |
+| `RACE:<race-id>:1` | Green, blinking, and one short beep |
+| `RACE:<race-id>:GO` | Green and one longer start beep |
 | `RACE:<race-id>:WIN1` or `WIN2` | Green and one winner beep while the other driver can still finish |
 | `RACE:<race-id>:END1` or `END2` | Green, with the winner beep if the board missed the earlier winner reply |
 
-For example, a complete start reply is
+Each countdown number lasts two seconds. For example, a complete start reply is
 `RACE:12345678-1234-4234-8234-123456789abc:GO`. The LED stays green until
 the page goes back to READY or starts another countdown. Network delay can
 delay a display change, so confirm the full sequence on the demo Wi-Fi.

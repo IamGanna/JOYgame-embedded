@@ -94,6 +94,30 @@ function harness({ reportFailures = 0, responses = [503, 201] } = {}) {
   };
 }
 
+// Sends one board sample, then the same sample again after the calibration hold time.
+async function hold(h, positions, presses = [0, 0]) {
+  h.setHardware({ connected: true, ageMs: 0, positions, presses });
+  await h.runTimers();
+  h.advance(250);
+  await h.runTimers();
+  h.tick();
+}
+
+// Joystick 1 is player 1. Both joysticks send their directions as they are.
+async function calibrate(h) {
+  await hold(h, ['CENTER', 'CENTER']);
+  await hold(h, ['PRESS', 'CENTER'], [1, 0]);
+  await hold(h, ['CENTER', 'CENTER'], [1, 0]);
+  for (const joystick of [0, 1]) {
+    for (const push of ['UP', 'DOWN', 'LEFT', 'RIGHT']) {
+      const positions = ['CENTER', 'CENTER'];
+      positions[joystick] = push;
+      await hold(h, positions, [1, 0]);
+      await hold(h, ['CENTER', 'CENTER'], [1, 0]);
+    }
+  }
+}
+
 test('startup reporting failures are handled and retried without stopping the game', async () => {
   const h = harness({ reportFailures: 1 });
   // Allow startup promises to settle, including any unhandled rejection.
@@ -121,11 +145,9 @@ test('reporting failures in later timer callbacks are handled and polling contin
 test('a fresh joystick press starts the race when the frame timestamp predates the poll', async () => {
   const h = harness();
   await new Promise((resolve) => setImmediate(resolve));
-  h.setHardware({ connected: true, ageMs: 0, positions: ['CENTER', 'CENTER'], presses: [0, 0] });
-  await h.runTimers();
-  h.tick();
+  await calibrate(h);
   h.advance(10);
-  h.setHardware({ connected: true, ageMs: 0, positions: ['PRESS', 'CENTER'], presses: [1, 0] });
+  h.setHardware({ connected: true, ageMs: 0, positions: ['PRESS', 'CENTER'], presses: [2, 0] });
   await h.runTimers();
   h.tick(20);
   assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
@@ -179,7 +201,7 @@ test('keyboard start, two-player controls, blur and drawer reset work together',
     h.tick();
     assert.equal(h.element('phase').textContent, count);
     if (count !== 'GO') assert.equal(h.element('race-call').dataset.stage, count);
-    for (let i = 0; i < 59; i++) h.tick();
+    for (let i = 0; i < 119; i++) h.tick(); // Each number lasts 2 seconds.
   }
   h.key('Enter', false);
   h.key('KeyW');
@@ -296,12 +318,76 @@ test('a later automatic save does not replace an earlier failed result', async (
   assert.equal(h.element('retry-result').hidden, true);
 });
 
+test('the board is calibrated before the first race: who is player 1 and what each push means', async () => {
+  const h = harness();
+  await h.settle();
+  await hold(h, ['CENTER', 'CENTER']);
+  assert.equal(h.element('phase').textContent, 'Player 1: press your joystick');
+  await hold(h, ['CENTER', 'PRESS'], [0, 1]);
+  assert.equal(h.element('phase').textContent, 'Player 1: let go of the joystick');
+  await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+  assert.equal(h.element('phase').textContent, 'Player 1: push UP');
+  assert.equal(h.game.getGameState().phase, 'READY', 'the choosing press does not start a race');
+  // A slip shorter than the hold time is not learned.
+  h.setHardware({ connected: true, ageMs: 0, positions: ['CENTER', 'DOWN'], presses: [0, 1] });
+  await h.runTimers();
+  h.advance(60);
+  await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+  assert.equal(h.element('phase').textContent, 'Player 1: push UP', 'a short slip is ignored');
+  // Player 1 holds joystick 2 sideways, so a real UP is sent as LEFT.
+  for (const push of ['LEFT', 'RIGHT', 'DOWN', 'UP']) {
+    await hold(h, ['CENTER', push], [0, 1]);
+    await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+  }
+  assert.equal(h.element('phase').textContent, 'Player 2: push UP');
+  await hold(h, ['UP', 'CENTER'], [0, 1]);
+  await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+  await hold(h, ['UP', 'CENTER'], [0, 1]);
+  assert.equal(h.element('phase').textContent, 'Player 2: push DOWN', 'the same push is not learned twice');
+  for (const push of ['DOWN', 'LEFT', 'RIGHT']) {
+    await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+    await hold(h, [push, 'CENTER'], [0, 1]);
+  }
+  await hold(h, ['CENTER', 'CENTER'], [0, 1]);
+  assert.equal(h.element('phase').textContent, 'Ready');
+  await hold(h, ['PRESS', 'CENTER'], [1, 1]);
+  assert.equal(h.game.getGameState().phase, 'COUNTDOWN');
+  for (let i = 0; i < 363; i++) h.tick();
+  h.setHardware({ connected: true, ageMs: 0, positions: ['UP', 'LEFT'], presses: [1, 1] });
+  await h.runTimers();
+  for (let i = 0; i < 30; i++) h.tick();
+  const [first, second] = h.game.getGameState().players;
+  assert.ok(first.speed > 0, 'player 1 (joystick 2, sideways) accelerates');
+  assert.ok(second.speed > 0, 'player 2 (joystick 1) accelerates');
+});
+
+test('the start button is hidden during calibration, Enter skips it, and the page counts 3, 2, 1 for two seconds each', async () => {
+  const h = harness();
+  await h.settle();
+  await hold(h, ['CENTER', 'CENTER']);
+  assert.equal(h.element('phase').textContent, 'Player 1: press your joystick');
+  assert.equal(h.element('start-race').hidden, true);
+  h.key('Enter');
+  h.tick();
+  h.key('Enter', false);
+  assert.equal(h.element('phase').textContent, '3');
+  for (let i = 0; i < 115; i++) h.tick();
+  assert.equal(h.element('phase').textContent, '3');
+  for (let i = 0; i < 10; i++) h.tick();
+  assert.equal(h.element('phase').textContent, '2');
+  for (let i = 0; i < 240; i++) h.tick();
+  assert.equal(h.game.getGameState().phase, 'PLAYING');
+  h.element('reset').listeners.click();
+  await hold(h, ['CENTER', 'CENTER']);
+  assert.equal(h.element('phase').textContent, 'Ready', 'no calibration after a race has started');
+});
+
 test('live board status expires and fresh joystick inputs move the two cars independently', async () => {
   const h = harness();
   await h.settle();
   assert.equal(h.element('connection').textContent, 'Disconnected');
   h.pressStart();
-  for (let i = 0; i < 183; i++) h.tick();
+  for (let i = 0; i < 363; i++) h.tick();
   h.setHardware({ connected: true, ageMs: 10, positions: ['UP', 'DOWN'], presses: [0, 0] });
   await h.runTimers();
   for (let i = 0; i < 30; i++) h.tick();
