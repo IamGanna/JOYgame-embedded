@@ -122,7 +122,7 @@ static enum race_stage parse_stage(const char *stage)
   return STAGE_INVALID;
 }
 
-/* Each race advances through the countdown and can sound GO and the result once. */
+/* Each race advances through the countdown and beeps once at each new stage. */
 static void show_state(const char *state)
 {
   static char shown_race[RACE_ID_LENGTH];
@@ -169,10 +169,12 @@ static void show_state(const char *state)
   const int new_stage = !same_race || stage != shown_stage;
   memcpy(shown_race, race, RACE_ID_LENGTH);
   shown_stage = stage;
-  led_set(stage == STAGE_THREE, stage >= STAGE_ONE, stage == STAGE_TWO);
-  if (new_stage && (stage == STAGE_GO || stage == STAGE_WINNER))
+  /* Countdown colors blink: on for 250 ms, off for 250 ms. Each reply updates the LED. */
+  const int lit = stage > STAGE_ONE || (HAL_GetTick() / 250) % 2 == 0;
+  led_set(lit && stage == STAGE_THREE, lit && stage >= STAGE_ONE, lit && stage == STAGE_TWO);
+  if (new_stage)
   {
-    buzzer_beep(60);
+    buzzer_beep(stage == STAGE_GO ? 200 : 60);  /* a longer beep marks the start */
   }
 }
 

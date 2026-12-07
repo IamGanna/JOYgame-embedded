@@ -121,12 +121,13 @@ Production assets require the same operator authentication as the page.
 | Method | Behavior |
 | --- | --- |
 | `createGame({ track } = {})` | Creates an independent game. Copies custom track data. Defaults to `TRACK`. |
-| `game.startGame()` | Starts the three-second countdown from READY. Otherwise does nothing. |
+| `game.startGame()` | Starts the six-second countdown from READY: 3, 2 and 1 last two seconds each. Otherwise does nothing. |
 | `game.updateGame(deltaTime, inputs)` | Advances by seconds and returns a snapshot. Inputs are indexed player 1, then player 2. |
 | `game.getGameState()` | Returns a new snapshot. Changing it does not change the game. |
 | `game.resetGame()` | Clears cars, timing, progress, and winner; returns a READY snapshot. |
 | `game.getRaceResult(raceId, names)` | Builds a submission from FINISHED state. Throws earlier. Names default to Player 1 and Player 2. |
 | `RacingGame.hardwareCommand(state, raceId)` | Returns `READY` or the current [board stage](protocol.md#website-to-board). |
+| `RacingGame.countdownNumber(state)` | Returns the countdown number to show, 3, 2 or 1. `state.countdown` itself is in seconds. |
 
 Inputs contain `throttle` and `brake` as numbers 0 or 1; `steer` is a number from
 -1 (left) to +1 (right). Missing/invalid controls are neutral. Steering is clamped.
@@ -260,9 +261,11 @@ const controller = RacingController.createController({
 
 `joystickOf[playerIndex]` selects physical joystick 0 or 1. Use `[1,0]` if assignment
 is swapped. `meanings[playerIndex]` can contain learned mappings such as
-`{LEFT:'UP', RIGHT:'DOWN', UP:'RIGHT', DOWN:'LEFT'}`. The current page uses the wiring's
-default directions and fixed assignment; a future frontend can implement a
-calibration step and pass the resulting mapping to this controller.
+`{LEFT:'UP', RIGHT:'DOWN', UP:'RIGHT', DOWN:'LEFT'}`. Before the first race, while the
+board is connected, the page calibrates: the first joystick pressed belongs to player 1,
+then each player pushes up, down, left and right when asked. Each push must last 200 ms.
+The page then recreates the controller with the learned assignment and mappings. It keeps
+them until the page reloads. The Start button is hidden during the calibration; Enter skips it.
 
 Mappings are independent for each player, even when assignments are swapped.
 Keys are the raw direction reported by the board; values are the desired game
@@ -400,7 +403,7 @@ established when opening the page. No Supabase key belongs in these functions.
 
 ## Development checks
 
-1. Start: confirm the three-second countdown, then independent movement with
+1. Start: confirm the six-second countdown (3, 2, 1), then independent movement with
    WASD and arrows. Hold acceleration and steering together on the keyboard.
 2. Release acceleration: confirm coasting. Hold brake: stop, then reverse.
 3. Hit an outside wall, the island, and the other car. Inspect collision indicators

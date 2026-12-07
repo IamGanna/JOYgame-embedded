@@ -103,8 +103,10 @@ automated checks. Keyboard control uses WASD, arrow keys, and Enter.
 | Where | Pass if | Result |
 |-------|---------|--------|
 | Web page | The Render page shows a connected board after fresh STM32 input arrives | |
-| Press either joystick after the page connects | The LED lights red at 3, blue at 2, and green at 1. The buzzer sounds once at GO | |
-| Push joystick 1, then joystick 2 | Each controls only its assigned player (1, then 2) | |
+| Press one joystick after the page connects | This joystick is player 1. The page asks player 1 to push UP | |
+| Do each push the page asks for, and let go after each one | After 4 pushes of each player, the page says Ready | |
+| Press either joystick | The LED blinks red at 3, blue at 2, and green at 1, two seconds each, with a short beep at each number. It stays green during the race. A longer beep sounds at GO | |
+| Push each joystick | Each controls only its own player, in the direction pushed | |
 | Push UP, then let go and push LEFT or RIGHT | The car accelerates, then coasts while steering | |
 | Hold DOWN | The car brakes to a stop, then reverses | |
 | Return to CENTER | Input becomes neutral and the car gradually slows | |
@@ -116,10 +118,9 @@ automated checks. Keyboard control uses WASD, arrow keys, and Enter.
 | Press either joystick after finishing | A new countdown starts and lap/timing state resets | |
 | Disconnect, then reconnect the bridge | Board status changes, input goes neutral, and a fresh press works after reconnect | |
 
-The page uses fixed assignments and the wiring's default directions. It does not
-run a calibration wizard. If a direction is wrong, check joystick orientation,
-wiring, and the positions reported by `/state`. The controller supports calibrated
-mappings for a future frontend; see [game-interface.md](game-interface.md).
+If a car turns the wrong way, reload the page and do the calibration again. If the
+page keeps saying "let go of the joystick" while nobody touches it, a wire of that
+joystick is loose. See [game-interface.md](game-interface.md#controller-interface).
 
 The joysticks report one direction at a time. To turn, build speed and then steer
 while coasting. Check responsiveness on the actual demo Wi-Fi. A bench test

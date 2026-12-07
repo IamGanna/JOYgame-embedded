@@ -11,7 +11,7 @@ function advance(game, seconds, inputs = [], hz = 120) {
 function playing(options) {
   const game = createGame(options);
   game.startGame();
-  advance(game, 3);
+  advance(game, 6); // The countdown lasts 6 seconds.
   assert.equal(game.getGameState().phase, 'PLAYING');
   return game;
 }
@@ -39,21 +39,24 @@ function runRace(game, activePlayers = [true, false], stopAtWinner = false) {
   return state;
 }
 
-test('ready, countdown, and no movement before playing', () => {
+test('ready, countdown of two seconds per number, and no movement before playing', () => {
   const game = createGame();
   assert.equal(hardwareCommand(game.getGameState()), 'READY');
   advance(game, 1, [{ throttle: 1 }]);
   assert.equal(game.getGameState().elapsedTime, 0);
   game.startGame();
   assert.equal(hardwareCommand(game.getGameState(), raceId), `RACE:${raceId}:3`);
-  assert.equal(hardwareCommand(advance(game, 1), raceId), `RACE:${raceId}:2`);
-  advance(game, 1, [{ throttle: 1 }]);
+  assert.equal(hardwareCommand(advance(game, 1.9), raceId), `RACE:${raceId}:3`);
+  assert.equal(hardwareCommand(advance(game, 0.2), raceId), `RACE:${raceId}:2`);
+  advance(game, 2, [{ throttle: 1 }]);
   const state = game.getGameState();
   assert.equal(state.phase, 'COUNTDOWN');
   assert.equal(state.players[0].x, TRACK.starts[0].x);
   assert.equal(hardwareCommand(state, raceId), `RACE:${raceId}:1`);
   game.startGame();
-  advance(game, 1);
+  advance(game, 1.8);
+  assert.equal(game.getGameState().phase, 'COUNTDOWN');
+  advance(game, 0.1);
   assert.equal(game.getGameState().phase, 'PLAYING');
   assert.equal(hardwareCommand(game.getGameState(), raceId), `RACE:${raceId}:GO`);
 });

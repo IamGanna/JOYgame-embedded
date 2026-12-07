@@ -6,6 +6,7 @@
   const STEP = 1 / 120;
   const RULES_VERSION = 2;
   const FINISH_WINDOW_SECONDS = 30;
+  const SECONDS_PER_COUNT = 2; // Each of the countdown numbers 3, 2, 1 lasts this long.
   const PHYSICS = Object.freeze({ radius: 12, acceleration: 110, braking: 220,
     friction: 24, maxSpeed: 220, reverseSpeed: 80, steering: 2.6 });
   const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -23,7 +24,7 @@
 
     function resetGame() {
       accumulator = 0;
-      state = { phase: 'READY', trackId: track.id, rulesVersion: RULES_VERSION, lapsToWin: 3, countdown: 3,
+      state = { phase: 'READY', trackId: track.id, rulesVersion: RULES_VERSION, lapsToWin: 3, countdown: 3 * SECONDS_PER_COUNT,
         elapsedTime: 0, winner: null, finishTimeRemaining: null, players: track.starts.map((start, i) => ({
           id: i + 1, ...start, speed: 0, radius: PHYSICS.radius, completedLaps: 0,
           currentLap: 1, lapTimes: [], bestLapTime: null, finishTime: null,
@@ -192,15 +193,20 @@
     return { startGame, updateGame, getGameState, resetGame, getRaceResult };
   }
 
+  // The number shown during the countdown: 3, 2, then 1.
+  function countdownNumber(state) {
+    return Math.ceil(state.countdown / SECONDS_PER_COUNT - 1e-9);
+  }
+
   function hardwareCommand(state, raceId) {
     if (state.phase === 'READY') return 'READY';
-    if (state.phase === 'COUNTDOWN') return `RACE:${raceId}:${Math.ceil(state.countdown - 1e-9)}`;
+    if (state.phase === 'COUNTDOWN') return `RACE:${raceId}:${countdownNumber(state)}`;
     if (state.phase === 'FINISHED') return `RACE:${raceId}:END${state.winner}`;
     if (state.winner !== null) return `RACE:${raceId}:WIN${state.winner}`;
     return `RACE:${raceId}:GO`;
   }
 
-  const api = { createGame, PHYSICS, RULES_VERSION, FINISH_WINDOW_SECONDS, hardwareCommand };
+  const api = { createGame, PHYSICS, RULES_VERSION, FINISH_WINDOW_SECONDS, hardwareCommand, countdownNumber };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RacingGame = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
