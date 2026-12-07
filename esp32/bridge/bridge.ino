@@ -27,14 +27,14 @@ static WiFiClient plainClient;
 static WiFiClientSecure tlsClient;
 
 static String readServerReply(HTTPClient &http) {
-  const int length = http.getSize();
+  const int length = http.getSize();  /* -1 when the reply comes in chunks, as through Render */
   const int maxLength = sizeof "RACE:01234567-89ab-cdef-0123-456789abcdef:WIN1";
-  if (length <= 0 || length > maxLength) {
+  if (length == 0 || length > maxLength) {
     return "";
   }
 
   String reply = http.getString();
-  if (reply.length() != (unsigned)length) {
+  if (length > 0 && reply.length() != (unsigned)length) {
     return "";
   }
   if (reply.endsWith("\n")) {
